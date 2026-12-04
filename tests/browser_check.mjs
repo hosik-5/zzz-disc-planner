@@ -67,6 +67,17 @@ try {
   console.log('스탯 가치:', await ev(`(()=>{const r=statValues(S.equipped, settings().obj);return JSON.stringify({obj:settings().obj, base:Math.round(r.base), subs:r.subs.map(x=>[x.k,+x.pct.toFixed(2)]), mains:r.mains.map(m=>[m.slot,m.list.map(x=>[x.k,+x.pct.toFixed(2),x.cur])])})})()`));
   await ev(`document.querySelector('.vlist')?.closest('.card')?.scrollIntoView()`); await sleep(300); await shot('1c_values.png');
   await ev(`settings().stage='town'; render()`);
+  // 디스크 관리: 중복·상위호환 배지가 보이고, 누르면 비교 창이 열리는지
+  console.log('디스크 관리 배지:', await ev(`(() => { setView('discs'); const f = dmState(); Object.assign(f, { mode: 'all', set: '', slot: 0, main: '', noEq: false, noLock: false }); f.grades = agentGrades(S.charKey); renderDiscView();
+    const n = (q) => document.querySelectorAll('#discView ' + q).length; return JSON.stringify({ 상위호환: n('[data-cmp=dom]'), 중복: n('[data-cmp=same]') }); })()`));
+  await shot('5_discmgr.png');
+  for (const k of ['same', 'dom']) {
+    const r = await ev(`(() => { const b = document.querySelector('#discView [data-cmp=${k}]'); if (!b) return '배지 없음'; b.click();
+      return document.querySelector('#modalTitle').textContent + ' · 열 ' + (document.querySelectorAll('#modalBody .dccmp th').length - 1) + ' · 행 ' + document.querySelectorAll('#modalBody .dccmp tr').length; })()`);
+    console.log('비교 창', k, ':', r); await sleep(800); await shot(`5_cmp_${k}.png`); await ev(`closeModal()`);
+  }
+  await ev(`dmState().mode = 'same'; renderDiscView()`); console.log('중복 보기 배지:', await ev(`document.querySelectorAll('#discView [data-cmp=same]').length`));
+  await ev(`dmState().mode = 'all'; renderDiscView(); setView('plan')`);
   console.log('장비창 스탯:', await ev(`JSON.stringify(Object.fromEntries(Object.entries(statsOfDiscs(S.equipped).f).filter(([k,v])=>typeof v==="number").map(([k,v])=>[k,+v.toFixed(4)])))`));
 
   // 탐색 정확도: 세트를 고정하고 전수 조사와 비교한다.

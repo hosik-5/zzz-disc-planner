@@ -692,8 +692,11 @@ function renderDiscView() {
       <div class="subs">${subs}</div>
       <div class="dlf">${d.location ? `<span class="owner">${charPic(d.location, 'circle xs')}${esc(charName(d.location))}</span>` : '<span class="muted xs">미장착</span>'}<span class="spacer"></span>${tag}</div></div>`;
   };
-  const tagOf = (d) => { const n = dom.get(d.idx)?.length || 0, m = same.get(d.idx)?.length || 0;
-    return n ? `<span class="dl-tag bad">상위호환 ${n}</span>` : m ? `<span class="dl-tag">중복 ${m + 1}개</span>` : ''; };
+  // 배지: 상위호환·중복을 둘 다 보이고, 누르면 비교 창
+  const domTag = (d, t) => `<button class="dl-tag bad" data-cmp="dom" data-idx="${d.idx}" title="상위호환 디스크와 비교">${t || `상위호환 ${dom.get(d.idx).length}`}</button>`;
+  const sameTag = (d) => `<button class="dl-tag dup" data-cmp="same" data-idx="${d.idx}" title="중복 디스크와 비교">중복 ${same.get(d.idx).length + 1}개</button>`;
+  const tagOf = (d) => (dom.has(d.idx) ? domTag(d) : '') + (same.has(d.idx) ? sameTag(d) : '');
+  UI.dmCmp = { dom, same, pick, g, hasCrit };
   // 중복·상위호환 보기: 묶음으로(목록 순서대로 첫 디스크 기준)
   const groups = [];
   if (f.mode === 'dom') for (const d of list) groups.push([d, ...dom.get(d.idx)]);
@@ -750,7 +753,7 @@ function renderDiscView() {
       ${hasCrit ? '' : '<div class="dm-note">왼쪽 "점수 기준"에서 유효·보조 부옵을 고르면 점수가 표시됩니다.</div>'}
       <div class="dm-list">${f.mode === 'all'
         ? (list.length ? `<div class="dlgrid">${list.slice(0, shown).map(d => card(d, tagOf(d))).join('')}</div>` : '<div class="empty small">해당하는 디스크가 없습니다.</div>')
-        : groups.slice(0, shown).map(mem => `<div class="dl-grp ${f.mode}"><div class="dlgrid">${mem.map((x, i) => card(x, f.mode === 'same' ? '' : i ? '<span class="dl-tag good">상위</span>' : '<span class="dl-tag bad">하위</span>')).join('')}</div></div>`).join('') || '<div class="empty small">해당하는 디스크가 없습니다.</div>'}
+        : groups.slice(0, shown).map(mem => `<div class="dl-grp ${f.mode}"><div class="dlgrid">${mem.map((x, i) => card(x, f.mode === 'same' ? sameTag(x) : i ? '<span class="dl-tag good">상위</span>' : domTag(x, '하위'))).join('')}</div></div>`).join('') || '<div class="empty small">해당하는 디스크가 없습니다.</div>'}
         ${nItems > shown ? `<button class="btn dm-more" id="dmMore">더 보기 (${shown} / ${nItems})</button>` : ''}</div>
     </section>`;
   el.querySelector('.dside').scrollTop = keepTop; el.querySelector('.dm-sets').scrollTop = keepSets;
@@ -766,7 +769,46 @@ function renderDiscView() {
   $('#dmNoEq').onchange = upd((e) => { f.noEq = e.target.checked; });
   $('#dmNoLock').onchange = upd((e) => { f.noLock = e.target.checked; });
   $('#dmSort').onchange = upd((e) => { f.sort = e.target.value; });
+  el.querySelectorAll('[data-cmp]').forEach(b => b.onclick = () => openDiscCmp(+b.dataset.idx, b.dataset.cmp));
   const more = $('#dmMore'); if (more) more.onclick = () => { f.limit += 120; renderDiscView(); };
+}
+/* 디스크 관리: 상위호환·중복 배지를 누르면 그 디스크와 상대 디스크를 나란히 비교(열 = 디스크, 행 = 주 스탯·점수·부옵) */
+function openDiscCmp(idx, kind) {
+  const { dom, same, pick, g, hasCrit } = UI.dmCmp || {};
+  const base = S.discs[idx];
+  const others = (kind === 'dom' ? dom : same)?.get(idx);
+  if (!base || !others?.length) return;
+  const cols = [base, ...others.slice().sort((a, b) => rollKey(b, g) - rollKey(a, g))];
+  const pset = new Set(pick.length ? pick : SUB_KEYS);
+  const up = (d, k) => d.substats.find(s => s.key === k);
+  const keys = [...new Set(cols.flatMap(d => d.substats.map(s => s.key)))]
+    .sort((a, b) => (pset.has(b) - pset.has(a)) || SUB_KEYS.indexOf(a) - SUB_KEYS.indexOf(b));
+  const tag = (j) => j ? (kind === 'dom' ? '<span class="dl-tag good">상위</span>' : '<span class="dl-tag dup">중복</span>')
+    : `<span class="dl-tag ${kind === 'dom' ? 'bad' : 'dup'}">${kind === 'dom' ? '하위 (이 디스크)' : '이 디스크'}</span>`;
+  const head = `<tr><th></th>${cols.map((d, j) => `<th>${tag(j)}</th>`).join('')}</tr>`;
+  const info = `<tr><td>디스크</td>${cols.map(d => `<td><div class="cd" style="--sc:${setColor(d.setKey)}"><div class="cdh">${setPic(d.setKey, 'set xs')}<span class="cds">${esc(setName(d.setKey))}</span></div>
+    <div class="xs muted">${d.slotKey}번 · ${d.rarity || 'S'} · Lv${d.level}${d.lock ? ' · 잠금' : ''}${d.trash ? ' · 버림' : ''}</div>
+    <div class="xs">${d.location ? `${charPic(d.location, 'circle xs')} ${esc(charName(d.location))} 장착` : '<span class="muted">미장착</span>'}</div></div></td>`).join('')}</tr>`;
+  const main = `<tr><td>주 스탯</td>${cols.map(d => `<td>${mainLabel(d.mainStatKey)} <b>${mainValText(d)}</b></td>`).join('')}</tr>`;
+  const r0 = discRoll(base, g);
+  const sgn = (x) => (x >= 0 ? '+' : '') + x;
+  const score = hasCrit ? `<tr class="sum"><td>점수</td>${cols.map((d, j) => {
+    const r = discRoll(d, g), dv = rollKey(d, g) - rollKey(base, g), diff = j && (r.v !== r0.v || r.s !== r0.s);
+    return `<td class="${j && dv > 0 ? 'up' : j && dv < 0 ? 'down' : ''}"><b>${rollText(r.v, r.s)}</b>${diff ? ` <span class="xs">(${sgn(r.v - r0.v)}${r.s !== r0.s ? ` / ${sgn(r.s - r0.s)}` : ''})</span>` : ''}</td>`;
+  }).join('')}</tr>` : '';
+  const rows = keys.map(k => {
+    const cmp = pset.has(k), b0 = up(base, k)?.upgrades || 0;
+    return `<tr class="${cmp ? '' : 'dc-off'}"><td>${subParts({ key: k, upgrades: 1 }, 'S').label}<div class="xs muted">${cmp ? (hasCrit ? GRADE_KO[g[k] || 0] : '비교') : '비교 안 함'}</div></td>${cols.map((d, j) => {
+      const s = up(d, k);
+      if (!s) return `<td class="muted">없음</td>`;
+      const p = subParts(s, d.rarity), dv = s.upgrades - b0;
+      return `<td class="${j && cmp && dv > 0 ? 'up' : j && cmp && dv < 0 ? 'down' : ''}">${pips(s.upgrades)} <b>${p.val}</b>${j && cmp && dv ? ` <span class="xs">(${sgn(dv)})</span>` : ''}</td>`;
+    }).join('')}</tr>`;
+  }).join('');
+  const help = kind === 'dom' ? '오른쪽 디스크가 비교 부옵을 모두 같거나 높은 강화 수로 가집니다. 초록 = 이 디스크보다 높음.' : '비교 부옵의 강화 수가 모두 같습니다.';
+  $('#modalBody').innerHTML = `<p class="muted xs">${help} 비교 부옵: ${pick.length ? pick.map(k => subParts({ key: k, upgrades: 1 }, 'S').label).join(', ') : '모든 부옵'}</p>
+    <div class="cmpwrap"><table class="cmptab dccmp">${head}${info}${main}${score}<tr class="sec"><td colspan="${cols.length + 1}">부옵</td></tr>${rows}</table></div>`;
+  openModal(kind === 'dom' ? '상위호환 비교' : '중복 비교', cols.length > 2);
 }
 
 /* ---------- 오른쪽: 조건·결과 ---------- */
