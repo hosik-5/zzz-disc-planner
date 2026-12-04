@@ -194,54 +194,82 @@ function openIzalki() {
     const head = `<div class="row2">${segs}<span class="muted xs">${esc(tinfo?.title || '')} · ${esc(tinfo?.fetched || '')} 받음</span><span class="spacer"></span>
       <label class="switch"><input type="checkbox" id="izOn" ${izTab() ? 'checked' : ''}><span></span>화면에 표시</label></div>`;
     if (!e) { $('#modalBody').innerHTML = head + `<p class="muted">이 탭에 ${esc(charName(S.charKey))} 항목이 없습니다.</p>`; bind(); return; }
-    const ok = (b) => (b ? '<span class="ok">✓</span>' : '<span class="ng">✗</span>');
-    const sec = (t, body) => body ? `<div class="izsec"><div class="izh">${t}</div><div>${body}</div></div>` : '';
-    // 스킬 레벨
-    const sk = e.skills ? `<div class="izsk">${SKILL_CATS.map((k, i) => { const cur = baseGrowth().skill[k]; return `<span>${SKILL_KO[k]} <b>${e.skills[i]}</b> <em class="xs ${cur >= e.skills[i] ? 'ok' : 'muted'}">지금 ${cur}</em></span>`; }).join('')}
-      <button class="btn small" id="izSk">성장 계산에 넣기</button></div>` : '';
-    // 엔진
-    const eng = (e.eng || []).map(w => `<span class="izi ${w.key && w.key === x.eng ? 'cur' : ''}">${w.key ? engPic(w.key, 'eng xs') : ''}${esc(w.name)}${w.tag ? ` <em>[${esc(w.tag)}]</em>` : ''}${w.note ? ` <span class="muted xs">${esc(w.note)}</span>` : ''}</span>`).join('');
-    // 세트
-    const setLine = (arr, need) => arr.map(l => `<span class="izi">${l.alts.map(a => `<span class="${a.key && (x.cnt[a.key] || 0) >= need ? 'cur' : ''}">${a.key ? setPic(a.key, 'set xs') : ''}${esc(a.text)}</span>`).join(' / ')}${l.note ? ` <span class="muted xs">${esc(l.note)}</span>` : ''}</span>`).join('');
-    // 주 스탯
-    const mains = e.mains ? [4, 5, 6].map(s => { const list = e.mains[s].filter(m => m.text); if (!list.length) return ''; return `<div class="izm"><span class="slotno sm">${s}</span>${list.map(m => `<span class="izi ${m.key && x.mains[s] === m.key ? 'cur' : ''}">${esc(m.text)}${m.note ? ` <span class="muted xs">${esc(m.note)}</span>` : ''}</span>`).join('')}
-      <span class="muted xs">지금 ${x.mains[s] ? esc(mainLabel(x.mains[s])) : '없음'} ${list.some(m => m.key) ? ok(list.some(m => m.key === x.mains[s])) : ''}</span></div>`; }).join('') : '';
-    const g = grades();
-    const subs = (e.subs || []).map(u => `<span class="izi ${u.key && g[u.key] === 2 ? 'cur' : ''}" title="${u.key && g[u.key] === 2 ? '지금 점수 기준에서 유효' : ''}">${esc(u.text)}${u.low ? ' <em class="xs">후순위</em>' : ''}</span>`).join('');
-    // 목표 스탯
+    const ok = (b) => (b ? '<span class="izok">✓</span>' : '<span class="izng">✗</span>');
+    const card = (title, body, { btn = '', cls = '' } = {}) => body ? `<section class="izcard ${cls}"><div class="izch"><b>${title}</b><span class="spacer"></span>${btn}</div>${body}</section>` : '';
+    // 목표 스탯: 줄마다 목표·지금 막대 (조건이 맞지 않는 줄은 흐리게)
     const tl = izTargets(e);
     const tRows = [...e.stats.filter(o => o.k).map(o => ({ o, k: o.k, v: o.min, max: o.max })),
       ...e.crit.filter(o => o.cr != null).map(o => ({ o, k: 'crit_', v: o.cr, cd: o.cd }))].map(({ o, k, v, max, cd }) => {
       const pick = tl.find(t => t.k === k)?.pick === o;
-      const cur = `<span class="xs">지금 ${fmt(k, town[k])}${cd != null ? ' / ' + fmt('crit_dmg_', town.crit_dmg_) : ''}</span>`;
       const met = town[k] >= v - 1e-9 && (cd == null || town.crit_dmg_ >= cd - 1e-9);
-      return `<tr class="${pick ? 'pick' : 'nopick'}"><td>${statLabel(k === 'crit_' && cd != null ? 'crit_' : k).replace('치명타 확률', cd != null ? '치명타' : '치명타 확률')}</td>
-        <td><b>${fmt(k, v)}${max ? ' ‒ ' + fmt(k, max) : ''}${cd != null ? ' / ' + fmt('crit_dmg_', cd) : ''}</b></td><td>${izCondText(o, x)}</td><td>${cur}</td><td>${pick ? ok(met) : ''}</td></tr>`;
+      const ratio = Math.min(1, town[k] / v, cd != null ? town.crit_dmg_ / cd : 1);
+      const lbl = cd != null ? '치명타' : statLabel(k);
+      const goal = `${fmt(k, v)}${max ? ' ‒ ' + fmt(k, max) : ''}${cd != null ? ' / ' + fmt('crit_dmg_', cd) : ''}`;
+      const now = `${fmt(k, town[k])}${cd != null ? ' / ' + fmt('crit_dmg_', town.crit_dmg_) : ''}`;
+      const lack = !met && cd == null ? `<em class="izlack">${fmtDelta(k, town[k] - v, true)}</em>` : '';
+      return `<div class="iztr ${pick ? 'pick' : 'nopick'}">
+        <div class="iztl"><b>${lbl}</b>${izCondText(o, x)}</div>
+        <div class="izbar ${met ? 'met' : ''}"><i style="width:${(ratio * 100).toFixed(1)}%"></i></div>
+        <div class="iztv"><span class="muted xs">지금</span> ${now} <span class="muted xs">/ 목표</span> <b>${goal}</b> ${lack}</div>
+        <div class="izst">${pick ? ok(met) : '<span class="muted xs">해당 없음</span>'}</div></div>`;
     }).join('');
     const free = e.stats.filter(o => !o.k && !o.asCond).map(o => esc(o.text)).join(' · ');
-    const gain = izGain(tl.filter(t => t.min != null));
-    const tGrowth = (() => { // 스킬 레벨 목표로 올리면 (불러온 값 대비, 배율만)
+    const tPick = tl.filter(t => t.min != null), tMet = tPick.filter(t => town[t.k] >= t.min - 1e-9).length;
+    // 스킬 레벨: 칸마다 목표·지금
+    const g0 = baseGrowth();
+    const skMet = e.skills ? SKILL_CATS.filter((k, i) => g0.skill[k] >= e.skills[i]).length : 0;
+    const sk = e.skills ? `<div class="izskg">${SKILL_CATS.map((k, i) => { const cur = g0.skill[k], m = cur >= e.skills[i]; return `<div class="izsb ${m ? 'met' : 'lack'}"><span class="xs">${SKILL_KO[k]}</span><b>${e.skills[i]}</b><span class="xs">지금 ${cur}</span></div>`; }).join('')}</div>` : (e.skillsText ? `<div class="iznote">${esc(e.skillsText)}</div>` : '');
+    const tGrowth = (() => {
       if (!e.skills) return '';
-      const g0 = baseGrowth(), g1 = { ...g0, skill: Object.fromEntries(SKILL_CATS.map((k, i) => [k, Math.max(g0.skill[k], e.skills[i])])) };
-      if (sameGrowth(g0, g1)) return '<span class="muted xs">스킬 레벨은 이미 목표 이상</span>';
+      const g1 = { ...g0, skill: Object.fromEntries(SKILL_CATS.map((k, i) => [k, Math.max(g0.skill[k], e.skills[i])])) };
+      if (sameGrowth(g0, g1)) return '';
       const tb = skillTable(g0, g1);
-      return SKILL_CATS.filter(k => tb[k].L0 !== tb[k].L1 && tb[k].blocks.length).map(k => `<span class="gchip">${SKILL_KO[k]} <b>${rangeText(tb[k].blocks.flatMap(b => b.hits.map(h => h.m1 / h.m0)))}</b></span>`).join('');
+      return `<div class="izgain">${SKILL_CATS.filter(k => tb[k].L0 !== tb[k].L1 && tb[k].blocks.length).map(k => `<span class="gchip">${SKILL_KO[k]} 배율 <b>${rangeText(tb[k].blocks.flatMap(b => b.hits.map(h => h.m1 / h.m0)))}</b></span>`).join('')}</div>`;
     })();
+    // 엔진·세트: 큰 아이콘 타일, 지금 쓰는 것에 테두리
+    const tile = (on, pic, name, extra = '') => `<div class="iztile ${on ? 'cur' : ''}">${pic}<div><div class="izn">${name}</div>${extra}</div></div>`;
+    const engOn = (e.eng || []).some(w => w.key && w.key === x.eng);
+    const eng = (e.eng || []).map(w => tile(w.key && w.key === x.eng, w.key ? engPic(w.key, 'eng sm') : '', esc(w.name), `${w.tag ? `<span class="izi-tag">${esc(w.tag)}</span>` : ''}${w.note ? `<span class="muted xs">${esc(w.note)}</span>` : ''}`)).join('');
+    const setTiles = (arr, need) => arr.map(l => l.alts.map(a => tile(a.key && (x.cnt[a.key] || 0) >= need, a.key ? setPic(a.key, 'set sm') : '', esc(a.text), l.note ? `<span class="muted xs">${esc(l.note)}</span>` : '')).join('<span class="izor">또는</span>')).join('');
+    const has = (arr, need) => arr.some(l => l.alts.some(a => a.key && (x.cnt[a.key] || 0) >= need));
+    const sets = (e.set4.length ? `<div class="izsub">4세트 ${ok(has(e.set4, 4))}</div><div class="iztiles">${setTiles(e.set4, 4)}</div>` : '') +
+      (e.set2.length ? `<div class="izsub">2세트 ${ok(has(e.set2, 2))}</div><div class="iztiles">${setTiles(e.set2, 2)}</div>` : '');
+    // 주 스탯: 4·5·6번 칸
+    let mOk = 0, mN = 0;
+    const mains = e.mains ? `<div class="izslots">${[4, 5, 6].map(sl => {
+      const list = e.mains[sl].filter(m => m.text); if (!list.length) return '';
+      const keyed = list.some(m => m.key), hit = list.some(m => m.key && m.key === x.mains[sl]);
+      if (keyed) { mN++; if (hit) mOk++; }
+      return `<div class="izslot ${keyed ? (hit ? 'met' : 'lack') : ''}"><div class="izslh"><span class="slotno sm">${sl}</span>${keyed ? ok(hit) : ''}</div>
+        <div class="izchips">${list.map(m => `<span class="${m.key && x.mains[sl] === m.key ? 'cur' : ''}">${esc(m.text)}${m.note ? ` <em class="xs">${esc(m.note)}</em>` : ''}</span>`).join('')}</div>
+        <div class="muted xs">지금 ${x.mains[sl] ? esc(mainLabel(x.mains[sl])) : '없음'}</div></div>`;
+    }).join('')}</div>` : '';
+    const gr = grades();
+    const subs = (e.subs || []).length ? `<div class="izchips">${e.subs.map(u => `<span class="${u.key && gr[u.key] === 2 ? 'cur' : ''}" title="${u.key && gr[u.key] === 2 ? '지금 점수 기준에서 유효' : ''}">${esc(u.text)}${u.low ? ' <em class="xs">후순위</em>' : ''}</span>`).join('')}</div>` : '';
+    // 요약
+    const gain = izGain(tPick);
+    const sum = [
+      tPick.length ? `<span class="izs ${tMet === tPick.length ? 'met' : 'lack'}">목표 스탯 <b>${tMet}/${tPick.length}</b></span>` : '',
+      e.skills ? `<span class="izs ${skMet === 5 ? 'met' : 'lack'}">스킬 <b>${skMet}/5</b></span>` : '',
+      (e.eng || []).some(w => w.key) ? `<span class="izs ${engOn ? 'met' : 'lack'}">엔진 ${ok(engOn)}</span>` : '',
+      e.set4.length ? `<span class="izs ${has(e.set4, 4) ? 'met' : 'lack'}">4세트 ${ok(has(e.set4, 4))}</span>` : '',
+      e.set2.length ? `<span class="izs ${has(e.set2, 2) ? 'met' : 'lack'}">2세트 ${ok(has(e.set2, 2))}</span>` : '',
+      mN ? `<span class="izs ${mOk === mN ? 'met' : 'lack'}">주 스탯 <b>${mOk}/${mN}</b></span>` : '',
+      gain ? gain.map(g => `<span class="izs gain">목표를 채우면 ${OBJ_LABEL(g.obj)} <b class="up">${rangeText([g.r])}</b></span>`).join('') : '',
+    ].join('');
+    const ref = [['특성·포지션', [e.spec, e.pos].filter(Boolean).map(esc).join(' · ')], ['핵심 돌파', e.mind ? esc(e.mind) : ''], ['메모', free], ['기타', e.note ? `<div class="iznote">${esc(e.note)}</div>` : '']].filter(([, v]) => v);
     $('#modalBody').innerHTML = head + `
-      <div class="izgain">${gain ? gain.map(x => `<span class="gchip">목표 스탯을 채우면 ${OBJ_LABEL(x.obj)} <b>${rangeText([x.r])}</b></span>`).join('') : ''}${tGrowth}
-        <span class="muted xs">목표를 채웠을 때 피해 변화</span></div>
-      ${sec('스킬 레벨', sk + (e.skillsText && !e.skills ? esc(e.skillsText) : ''))}
-      ${sec('목표 스탯 <span class="muted xs">장비창</span>', tRows ? `<table class="iztab">${tRows}</table>` : '') }
-      ${free ? `<div class="muted xs">메모: ${free}</div>` : ''}
-      <div class="row2 izbtns"><button class="btn small" id="izTg" ${tl.some(t => t.min != null) ? '' : 'disabled'}>목표 스탯에 넣기</button>
-        <button class="btn small" id="izSet">세트·주 스탯 조건에 넣기</button><button class="btn small" id="izSub" ${(e.subs || []).some(u => u.key) ? '' : 'disabled'}>유효 부옵을 점수 기준으로</button></div>
-      ${sec('W-엔진', eng)}
-      ${sec('4세트', setLine(e.set4, 4))}${sec('2세트', setLine(e.set2, 2))}
-      ${sec('주 스탯', mains)}${sec('유효 부옵', subs)}
-      ${sec('특성·포지션', [e.spec, e.pos].filter(Boolean).map(esc).join(' · '))}
-      ${sec('핵심 돌파', e.mind ? esc(e.mind) : '')}
-      ${sec('기타', e.note ? `<div class="iznote">${esc(e.note)}</div>` : '')}
-      <div class="muted xs">출처: <a href="${esc(IZ.url)}" target="_blank" rel="noopener">이잘키 세팅 시트</a> ${esc(tab)} 탭 ${e.row}행 · 시트 갱신은 build_izalki.py --refresh · 초록 = 지금 계획에 해당</div>`;
+      <div class="izsum">${sum}</div>
+      <div class="izgrid">
+        ${card('목표 스탯 <span class="muted xs">장비창 기준</span>', tRows, { cls: 'wide', btn: `<button class="btn small" id="izTg" ${tPick.length ? '' : 'disabled'}>목표 스탯에 넣기</button>` })}
+        ${card('스킬 레벨', sk + tGrowth, { btn: e.skills ? '<button class="btn small" id="izSk">성장 계산에 넣기</button>' : '' })}
+        ${card('W-엔진', eng ? `<div class="iztiles">${eng}</div>` : '')}
+        ${card('디스크 세트', sets, { btn: '<button class="btn small" id="izSet">세트·주 스탯 조건에 넣기</button>' })}
+        ${card('주 스탯', mains)}
+        ${card('유효 부옵', subs, { btn: `<button class="btn small" id="izSub" ${(e.subs || []).some(u => u.key) ? '' : 'disabled'}>점수 기준으로</button>` })}
+      </div>
+      ${ref.length ? `<details class="izref"><summary>참고 (${ref.map(([t]) => t).join(' · ')})</summary>${ref.map(([t, v]) => `<div class="izsec"><div class="izh">${t}</div><div>${v}</div></div>`).join('')}</details>` : ''}
+      <div class="muted xs izsrc">출처: <a href="${esc(IZ.url)}" target="_blank" rel="noopener">이잘키 세팅 시트</a> ${esc(tab)} 탭 ${e.row}행 · 초록 = 지금 계획에 해당</div>`;
     bind();
   };
   const bind = () => {
@@ -249,19 +277,19 @@ function openIzalki() {
     $('#izOn').onchange = (ev) => { localStorage.setItem('zdp_iz', ev.target.checked ? tab : ''); render(); };
     const e = izEntry(tab); if (!e) return;
     const sk = $('#izSk'); if (sk) sk.onclick = () => { closeModal(); izApplySkillsFrom(e); };
-    $('#izTg').onclick = () => {
+    if ($('#izTg')) $('#izTg').onclick = () => {
       const st = settings();
       for (const t of izTargets(e)) if (t.min != null) st.targets[t.k] = String(STAT_BY[t.k].t === 'pct' ? +(t.min * 100).toFixed(1) : t.min);
       st.stage = 'town'; saveSettings(); closeModal(); render(); toast('이잘키 목표를 목표 스탯에 넣었습니다(장비창 기준).');
     };
-    $('#izSet').onclick = () => {
+    if ($('#izSet')) $('#izSet').onclick = () => {
       const st = settings();
       const all = (arr) => [...new Set(arr.flatMap(l => l.alts.map(a => a.key)).filter(Boolean))]; // 이잘키가 적은 세트 후보 모두
       Object.assign(st, setSel(all(e.set4), all(e.set2)));
       if (e.mains) for (const s of [4, 5, 6]) { const ks = e.mains[s].map(m => m.key).filter(Boolean); if (ks.length) st.mains[s] = [...new Set(ks)]; }
       saveSettings(); closeModal(); render(); toast('이잘키 세트·주 스탯을 조건에 넣었습니다.');
     };
-    $('#izSub').onclick = () => {
+    if ($('#izSub')) $('#izSub').onclick = () => {
       const st = settings(), def = defaultGrades(S.charKey), gr = {};
       for (const k of SUB_KEYS) gr[k] = def[k] === 2 ? 1 : def[k]; // 시트에 없는 것: 기본 유효 → 보조, 나머지는 기본값
       for (const u of e.subs || []) if (u.key) gr[u.key] = u.low ? 1 : 2;

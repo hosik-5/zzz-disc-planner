@@ -414,8 +414,8 @@ function discCard(i, id, rel, changed) {
 function vecKeyName(k) { const i = vecKey(k, charInfo().attribute); return i >= 0 ? KEYS[i] : ''; }
 
 /* ---------- 모달 ---------- */
-function openModal(title, wide) { $('#modalTitle').textContent = title; $('#modal').classList.remove('hidden'); $('#modal .modal-box').classList.toggle('wide', !!wide); }
-function closeModal() { $('#modal').classList.add('hidden'); }
+function openModal(title, wide) { UI.dlRedraw = null; $('#modalTitle').textContent = title; $('#modal').classList.remove('hidden'); $('#modal .modal-box').classList.toggle('wide', !!wide); }
+function closeModal() { UI.dlRedraw = null; $('#modal').classList.add('hidden'); }
 
 /* 디스크 한 칸 고르기 */
 function openPicker(slot) {
@@ -696,6 +696,7 @@ function openDiscList() {
   };
   draw();
   openModal('디스크 목록', true);
+  UI.dlRedraw = draw; // 보기 전용 창: 실시간 반영 때 다시 그린다(livePoll)
 }
 
 /* ---------- 오른쪽: 조건·결과 ---------- */
@@ -1012,11 +1013,12 @@ async function livePoll() {
     clearTimeout(tm);
     LIVE.ok = true; LIVE.st = st;
     const ready = st.revision > 0 && ['agents', 'discs', 'weapons'].every(k => (st.loaded || []).includes(k));
-    // 탐색 중이거나 고르기 창이 열려 있으면 디스크 번호가 바뀌지 않게 다음 확인으로 미룬다
-    const busy = S.running || !$('#modal').classList.contains('hidden');
+    // 탐색 중이거나 고르기 창이 열려 있으면 디스크 번호가 바뀌지 않게 다음 확인으로 미룬다(디스크 목록 창은 보기 전용이라 바로 반영)
+    const busy = S.running || (!$('#modal').classList.contains('hidden') && !UI.dlRedraw);
     if (ready && LIVE.on && !busy && (liveTag(st) !== LIVE.tag || !S.raw)) {
       const text = await (await fetch(LIVE_URL + '/zod.json', { cache: 'no-store' })).text();
       liveApply(text, liveTag(st));
+      if (UI.dlRedraw) UI.dlRedraw();
     }
   } catch (e) { LIVE.ok = false; }
   LIVE.busy = false;
