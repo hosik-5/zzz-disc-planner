@@ -33,19 +33,21 @@ const STATS = [
   { k: 'defIgnAll_', ko: '방어 무시·감소', t: 'pct', extra: true }, { k: 'resIgn_', ko: '속성 저항 무시·감소', t: 'pct', extra: true },
   { k: 'dmgTaken_', ko: '적이 받는 피해 증가', t: 'pct', extra: true }, { k: 'anomTaken_', ko: '적이 받는 이상 피해 증가', t: 'pct', extra: true },
   { k: 'anomCrit_', ko: '속성 이상 치명타 확률', t: 'pct', extra: true }, { k: 'anomCritDmg_', ko: '속성 이상 치명타 피해', t: 'pct', extra: true },
+  { k: 'anomDmg_', ko: '속성 이상 피해 증가', t: 'pct', extra: true }, // 속성 이상 피해에만 따로 곱하는 증가(옵티마이저 buff_ 와 같은 별도 곱 구간)
 ];
 const STAT_BY = Object.fromEntries(STATS.map(s => [s.k, s]));
 // 패널 스탯 -> 영향을 주는 벡터 키 (지배 제거용)
 const STAT_KEYS = {
   hp: ['hp', 'hp_'], atk: ['atk', 'atk_'], def: ['def', 'def_'], impact: ['impact', 'impact_'], crit_: ['crit_'],
   crit_dmg_: ['crit_dmg_'], anomMas: ['anomMas', 'anomMas_'], anomProf: ['anomProf'], pen_: ['pen_'], pen: ['pen'],
-  enerRegen: ['enerRegen', 'enerRegen_'], elem_: ['elem_'], sheerForce: ['atk', 'atk_'], lac_: [], sharp_: [], defIgn_: [], defIgnAll_: [], resIgn_: [], dmgTaken_: [], anomTaken_: [], anomCrit_: [], anomCritDmg_: [],
+  enerRegen: ['enerRegen', 'enerRegen_'], elem_: ['elem_'], sheerForce: ['atk', 'atk_'], lac_: [], sharp_: [], defIgn_: [], defIgnAll_: [], resIgn_: [], dmgTaken_: [], anomTaken_: [], anomCrit_: [], anomCritDmg_: [], anomDmg_: [],
 };
 const OBJECTIVES = [
   { k: 'dps', ko: '공격 피해 = 공격력 × 치명타 기대값 × (1 + 피해 보너스) × 방어 배율 × 저항·취약 배율', keys: ['atk', 'atk_', 'crit_', 'crit_dmg_', 'elem_', 'pen', 'pen_'] },
   { k: 'anom', ko: '속성 이상 피해 = 공격력 × 이상 마스터리/100 × 레벨 배율 × (1 + 피해 보너스) × 방어 배율 × 이상 치명타 기대값', keys: ['atk', 'atk_', 'anomProf', 'elem_', 'pen', 'pen_'] },
   { k: 'roll', ko: '유효 옵션 점수 = 유효 부옵 강화 횟수 합 (같으면 보조 부옵 수)', keys: [] },
   { k: 'sharp', ko: '예리 피해 = 방어력 × 절상 기대값 × (1 + 피해 보너스) × (1 + 예리 피해) × 방어 배율', keys: ['def', 'def_', 'crit_', 'elem_', 'pen', 'pen_'] },
+  { k: 'rot', ko: '기술 조합 피해 = 고른 타격마다 횟수 × 스킬 배율 × 그 타격 피해(기술 한정 효과 포함)의 합', keys: [] },
   ...STATS.map(s => ({ k: s.k, ko: s.ko + ' 최대', keys: STAT_KEYS[s.k] })),
 ];
 
@@ -60,7 +62,7 @@ const SLOT_MAINS = {
   5: ['atk_', 'pen_', 'elem', 'hp_', 'def_'],
   6: ['atk_', 'impact_', 'anomMas_', 'enerRegen_', 'hp_', 'def_'],
 };
-const PCT_KEYS = new Set(['hp_', 'atk_', 'def_', 'pen_', 'crit_', 'crit_dmg_', 'anomMas_', 'impact_', 'enerRegen_', 'elem_', 'lac_', 'sharp_']);
+const PCT_KEYS = new Set(['hp_', 'atk_', 'def_', 'pen_', 'crit_', 'crit_dmg_', 'anomMas_', 'impact_', 'enerRegen_', 'elem_', 'lac_', 'sharp_', 'anomDmg_']);
 // 디스크 수치 (옵티마이저 consts/disc.ts 와 같음)
 const SUB_BASE = {
   S: { hp: 112, atk: 19, def: 15, hp_: .03, atk_: .03, def_: .048, pen: 9, crit_: .024, crit_dmg_: .048, anomProf: 9 },
@@ -85,8 +87,10 @@ const BUFF_FIELDS = [
   ['impact_', '충격력 %'], ['impact', '충격력 (고정)'], ['anomMas_', '이상 장악력 %'], ['anomMas', '이상 장악력 (고정)'],
   ['crit_','치명타 확률 %'], ['crit_dmg_', '치명타 피해 %'],
   ['pen_', '관통률 %'], ['pen', '관통 수치 (고정)'], ['anomProf', '이상 마스터리 (고정)'], ['sheerForce', '관입력 (고정)'],
-  ['elem_', '속성 피해 %'], ['lac_', '절상 피해 %'], ['sharp_', '예리 피해 %'],
+  ['elem_', '속성 피해 %'], ['anomDmg_', '속성 이상 피해 증가 %'], ['lac_', '절상 피해 %'], ['sharp_', '예리 피해 %'],
 ];
+// 속성 이상 1회의 기본 배율(공격력 대비, 작열·감전·침식은 1틱). 옵티마이저 formula/data/char/util.ts anomalyMultipliers
+const ANOM_MULT = { fire: 0.5, electric: 1.25, ether: 0.625, ice: 5, physical: 7.13, wind: 12.5 };
 // 적 상태(약화): 전투 버프와 같이 settings().buffs 에 % 값으로 저장
 const ENEMY_FIELDS = [
   ['defIgnAll_', '방어력 감소·무시 %'], ['resIgn_', '속성 저항 감소 %'], ['dmgTaken_', '받는 피해 증가 %'], ['anomTaken_', '받는 이상 피해 증가 %'],
@@ -128,7 +132,8 @@ function applyFx(F, T, list, B) {
     }
   }
 }
-function calcFinal(v, B, f4) {
+// s4: 4세트 이름(기술 조합의 기술 한정 4세트 효과용), '*' 이면 탐색 상한(모든 세트 중 최대)
+function calcFinal(v, B, f4, s4) {
   const atkI = B.atk * (1 + v[KI.atk_]) + v[KI.atk];
   const T = {
     hp: B.hp * (1 + v[KI.hp_]) + v[KI.hp], atk: atkI, def: B.def * (1 + v[KI.def_]) + v[KI.def],
@@ -136,7 +141,7 @@ function calcFinal(v, B, f4) {
     anomProf: B.anomProf + v[KI.anomProf], enerRegen: B.enerRegen * (1 + v[KI.enerRegen_]) + v[KI.enerRegen],
     crit_: B.crit_ + v[KI.crit_], crit_dmg_: B.crit_dmg_ + v[KI.crit_dmg_],
     pen_: B.pen_ + v[KI.pen_], pen: v[KI.pen], elem_: v[KI.elem_],
-    sheerForce: B.rupture ? atkI * 0.3 : 0, lac_: 1.5, sharp_: 0, defIgn_: 0, defIgnAll_: 0, resIgn_: 0, dmgTaken_: 0, anomTaken_: 0, anomCrit_: 0, anomCritDmg_: 0, sfAtk: 0, // 절상 피해 보너스 기본 150%
+    sheerForce: B.rupture ? atkI * 0.3 : 0, lac_: 1.5, sharp_: 0, defIgn_: 0, defIgnAll_: 0, resIgn_: 0, dmgTaken_: 0, anomTaken_: 0, anomCrit_: 0, anomCritDmg_: 0, anomDmg_: 0, sfAtk: 0, // 절상 피해 보너스 기본 150%
   };
   applyFx(T, T, B.town, B);
   const C = B.c;
@@ -146,13 +151,23 @@ function calcFinal(v, B, f4) {
     anomProf: T.anomProf + C.anomProf, enerRegen: T.enerRegen * (1 + C.enerRegen_) + C.enerRegen,
     crit_: T.crit_ + C.crit_, crit_dmg_: T.crit_dmg_ + C.crit_dmg_, pen_: T.pen_ + C.pen_, pen: T.pen + C.pen,
     elem_: T.elem_ + C.elem_, sheerForce: T.sheerForce + C.sheerForce, lac_: T.lac_ + C.lac_, sharp_: T.sharp_ + C.sharp_, defIgn_: C.defIgn_,
-    defIgnAll_: C.defIgnAll_, resIgn_: C.resIgn_, dmgTaken_: C.dmgTaken_, anomTaken_: C.anomTaken_, anomCrit_: C.anomCrit_, anomCritDmg_: C.anomCritDmg_, sfAtk: 0,
+    defIgnAll_: C.defIgnAll_, resIgn_: C.resIgn_, dmgTaken_: C.dmgTaken_, anomTaken_: C.anomTaken_, anomCrit_: C.anomCrit_, anomCritDmg_: C.anomCritDmg_, anomDmg_: T.anomDmg_ + C.anomDmg_, sfAtk: 0,
   };
   if (f4) applyFx(F, T, f4, B); // 세트 4개 효과(전투 중)
   applyFx(F, T, B.combat, B);
   // 관입력은 전투 중 오른 공격력·HP(엔진·전투 효과 포함)까지 따라간다
   if (B.rupture) F.sheerForce += (F.atk - T.atk - F.sfAtk) * 0.3;
   for (const e of B.live) F[e.dst] += e.ratio * (F[e.src] - T[e.src]); // 항상 성립하는 관계(HP → 관입력)
+  if (B.rot) {
+    // 기술 조합 점수: 같은 기술 한정 효과를 받는 타격끼리 묶어(g) 따로 계산하고, 횟수 × 배율(w)로 더한다
+    let tot = 0;
+    for (const g of B.rot) {
+      const x = s4 === '*' ? g.x4max : s4 ? g.x4[s4] : null;
+      const fv = calcFinal(v, g.B, x && x.length ? (f4 ? f4.concat(x) : x) : f4, null);
+      for (const it of g.items) tot += it.w * scoreOf(fv, it.obj, g.B);
+    }
+    F.rot = tot;
+  }
   if (B.stage === 'town') { T.cmb = F; return T; } // 피해 지수는 장비창을 보고 있어도 전투 값으로 계산한다
   return F;
 }
@@ -168,11 +183,13 @@ function defMultOf(f, B, ign) {
 function resMultOf(f) { return 1 + (f.resIgn_ || 0); }
 function scoreOf(f0, obj, B) {
   // 피해 지수(공격·이상·예리)는 항상 전투 진입 값, 단일 스탯 기준은 고른 단계 값
-  const f = (obj === 'dps' || obj === 'anom' || obj === 'sharp') && f0.cmb ? f0.cmb : f0;
+  const f = (obj === 'dps' || obj === 'anom' || obj === 'sharp' || obj === 'rot') && f0.cmb ? f0.cmb : f0;
+  if (obj === 'rot') return f.rot || 0;
   const elem = (1 + f.elem_) * resMultOf(f) * (1 + (f.dmgTaken_ || 0)); // 적이 받는 피해 증가(취약)는 따로 곱한다
   if (obj === 'dps') return (B.rupture ? f.sheerForce : f.atk) * (1 + Math.min(Math.max(f.crit_, 0), 1) * f.crit_dmg_) * elem * defMultOf(f, B);
   // 이상 피해의 레벨 배율 1 + (레벨 − 1)/59 (옵티마이저 common/prep.ts)
-  if (obj === 'anom') return f.atk * f.anomProf / 100 * (1 + (B.lvl - 1) / 59) * elem * (1 + (f.anomTaken_ || 0))
+  // 속성 이상 피해 증가(anomDmg_)는 피해 보너스와 따로 곱한다(옵티마이저 buff_mult_ = 1 + buff_, 피해 종류 태그 anomaly·assault 등)
+  if (obj === 'anom') return f.atk * f.anomProf / 100 * (1 + (B.lvl - 1) / 59) * elem * (1 + (f.anomDmg_ || 0)) * (1 + (f.anomTaken_ || 0))
     * (1 + Math.min(Math.max(f.anomCrit_ || 0, 0), 1) * (f.anomCritDmg_ || 0)) * defMultOf(f, B); // 속성 이상 치명타(제인·피닉스 등)
   if (obj === 'sharp') {
     // 절상: 치명타 시 치명타 피해 대신 절상 피해 보너스, 치명타 확률 100% 초과분으로 한 번 더 판정 (옵티마이저 laceration_mult_ avg)
@@ -192,7 +209,11 @@ function deficitOf(f, targets) {
 
 /* 분기 한정 탐색. job 은 워커 메시지로 넘길 수 있는 순수 데이터. emit(type, payload) 로 진행·결과를 알린다. */
 function runSearch(job, emit) {
-  const { cands, rem, remR, setTwo, setOpt, setFour, fourOpt, fixed, B, targets, obj, topK, need4, need2, mode } = job;
+  const { rem, remR, setTwo, setOpt, setFour, fourOpt, setKeys, fixed, B, targets, obj, topK, need4, need2, mode } = job;
+  // 병렬 탐색(runJob): fix = 앞 칸들의 후보 번호를 하나로 고정한 작은 작업, gf = 다른 작업까지 합친 지금 K번째 {key, sc}.
+  // rem(남은 칸 최대치)은 전체 후보로 만든 값이라 고정해도 상한으로 맞다.
+  const cands = job.fix && job.fix.length ? job.cands.map((l, i) => (i < job.fix.length ? [l[job.fix[i]]] : l)) : job.cands;
+  const gf = job.gf || null;
   const canMeet = (need, m, cnt, left) => { if (!need.length) return true; for (const i of need) if (cnt[i] + left >= m) return true; return false; };
   const floor = job.floor ?? -Infinity; // 세트 비교: 앞에서 찾은 1위 이하 갈래는 볼 필요 없음
   const n = cands.length; // 6
@@ -210,6 +231,11 @@ function runSearch(job, emit) {
   const roll = obj === 'roll'; // 유효 옵션 점수: 스탯 계산과 따로 후보마다 c.r 을 더한다
   let curR = 0;
   function better(k1, s1, k2, s2) { return k1 > k2 || (k1 === k2 && s1 > s2); }
+  // 넘어야 할 기준: 내 K번째와 전체 K번째(gf) 중 더 좋은 쪽. 없으면 null
+  function worstOf() {
+    const l = best.length >= topK ? best[best.length - 1] : null;
+    return gf && (!l || better(gf.key, gf.sc, l.key, l.sc)) ? gf : l;
+  }
   function push(key, sc, f) {
     const full = best.length >= topK;
     if (full) { const w = best[best.length - 1]; if (!better(key, sc, w.key, w.sc)) return; }
@@ -235,18 +261,18 @@ function runSearch(job, emit) {
     // 상한 검사
     const rd = rem[d];
     for (let k = 0; k < NK_LEN; k++) ub[k] = fixed[k] + cur[k] + rd[k] + setOpt[k];
-    const fu = calcFinal(ub, B, fourOpt);
+    const fu = calcFinal(ub, B, fourOpt, '*');
+    const w = worstOf();
     if (near) {
-      if (best.length >= topK) {
+      if (w) {
         // 상한 벡터의 부족분은 실제 부족분의 하한, 상한 점수는 실제 점수의 상한
         const lbKey = -Math.round(deficitOf(fu, targets) * 1e6);
-        const w = best[best.length - 1];
         if (!better(lbKey, roll ? curR + remR[d] : scoreOf(fu, obj, B), w.key, w.sc)) return;
       }
     } else {
       for (let t = 0; t < targets.length; t++) if (fu[targets[t].k] < targets[t].min - 1e-9) return;
       const ubs = roll ? curR + remR[d] : scoreOf(fu, obj, B);
-      if (ubs <= floor || (best.length >= topK && ubs <= best[best.length - 1].key)) return;
+      if (ubs <= floor || (w && ubs <= w.key)) return;
     }
     if (d === n) {
       leaves++;
@@ -262,9 +288,9 @@ function runSearch(job, emit) {
       }
       for (let k = 0; k < NK_LEN; k++) leafV[k] = fixed[k] + cur[k];
       for (let s = 0; s < cnt.length; s++) if (cnt[s] >= 2) { const tw = setTwo[s]; for (let k = 0; k < NK_LEN; k++) leafV[k] += tw[k]; }
-      let f4 = null;
-      for (let s = 0; s < cnt.length; s++) if (cnt[s] >= 4) f4 = setFour[s];
-      const f = calcFinal(leafV, B, f4);
+      let f4 = null, s4 = null;
+      for (let s = 0; s < cnt.length; s++) if (cnt[s] >= 4) { f4 = setFour[s]; s4 = setKeys[s]; }
+      const f = calcFinal(leafV, B, f4, s4);
       const sc = roll ? curR : scoreOf(f, obj, B);
       if (near) {
         push(-Math.round(deficitOf(f, targets) * 1e6), sc, f);
@@ -302,8 +328,9 @@ function workerSource() {
   return [
     `const KI=${JSON.stringify(KI)};const NK_LEN=${NK};`,
     applyFx.toString(), calcFinal.toString(), defMultOf.toString(), resMultOf.toString(), scoreOf.toString(), deficitOf.toString(), runSearch.toString(),
-    `let stop=false;self.onmessage=e=>{if(e.data==='stop'){stop=true;return;}stop=false;
-      runSearch(e.data,(type,p)=>{self.postMessage({type,p});return !stop;});};`,
+    // {init: job} 으로 작업을 받아 두고 {task: {fix, gf}} 마다 그 부분을 찾는다. 중지는 terminate 로 한다
+    `let job0=null;self.onmessage=e=>{const m=e.data;if(m&&m.init){job0=m.init;return;}
+      runSearch(Object.assign({},job0,{fix:m.task.fix,gf:m.task.gf}),(type,p)=>{self.postMessage({type,p});return true;});};`,
   ].join('\n');
 }
 const NK_LEN = NK; // 메인 스레드 대체 실행용
@@ -314,7 +341,7 @@ const S = {
   lvl: 60, promotion: 5, core: 6, engine: null, // {key, level, mod, phase, label}
   mind: 0, pot: 0, skill: { basic: 1, dodge: 1, assist: 1, special: 1, chain: 1 }, // 의식·스킬 레벨(의식 보너스 빼고). 성장 계산에서 바꿔 본다
   plan: [null, null, null, null, null, null], equipped: [null, null, null, null, null, null],
-  results: [], selRes: -1, worker: null, running: false,
+  results: [], selRes: -1, workers: null, idleWorkers: [], running: false,
 };
 const LS_JSON = 'zdp_json', LS_SET = 'zdp_settings_', LS_EQ = 'zdp_equip';
 
@@ -329,6 +356,7 @@ function loadJsonText(text, fromStorage, live) {
   S.chars = {};
   for (const c of d.characters) S.chars[c.key] = c;
   if (!fromStorage) { try { localStorage.setItem(LS_JSON, text); } catch (e) { toast('브라우저 저장 공간이 부족해 다음 실행 때 다시 불러와야 합니다.'); } }
+  S.rawVer = (S.rawVer || 0) + 1; // 파티원 버프 캐시를 새로 계산하게
   // 사이트에서 바꾼 장착(원본 JSON 은 그대로 두고 따로 저장). 새 JSON 을 불러오면 버린다(실시간 갱신은 id로 옮긴다)
   if (live) restoreEquipById(live.ov);
   else if (!fromStorage) localStorage.removeItem(LS_EQ); else applyEquipOverrides();
@@ -486,7 +514,7 @@ function hitScores(ids, obj) {
     const key = xs.map(x => x.id).sort().join(',');
     if (!(key in memo)) {
       const comb = [...bf.B.combat, ...xs.flatMap(x => x.fx)];
-      const B2 = { ...bf.B, combat: [...comb.filter(e => e.src === undefined), ...comb.filter(e => e.src !== undefined)] };
+      const B2 = { ...bf.B, rot: null, combat: [...comb.filter(e => e.src === undefined), ...comb.filter(e => e.src !== undefined)] };
       memo[key] = scoreOf(calcFinal(v, B2, four(cnt)), obj, B2);
     }
     out[t] = memo[key];
@@ -509,6 +537,60 @@ function skillTable(g0, g1) {
       hits: b.h.map(h => ({ name: h[0], m0: has(b, g0.pot || 0) ? skillMult(h, L0) : null, m1: has(b, g1.pot || 0) ? skillMult(h, L1) : null, next: skillMult(h, L1 + 1) / skillMult(h, L1) })) })) };
   }
   return out;
+}
+
+/* ---------- 기술 조합(정렬 기준 'rot') ----------
+ * settings().rot = [{ t: "스킬종류|블록|타격" 또는 "anom", n: 횟수 }]. 점수 = Σ 횟수 × 배율 × 그 타격의 피해(배율 100%).
+ * 타격 배율은 지금 스킬 레벨(+ 돌파 보너스), 속성 이상은 1회 기본 배율(ANOM_MULT). 기술 한정 효과(에이전트·엔진·4세트)는 그 타격에만.
+ * 타격 속성이 에이전트 속성과 다른 경우의 속성 피해 차이는 넣지 않는다(성장 계산과 같음). */
+function rotItems() {
+  const ci = charInfo(), out = [];
+  if (!ci) return out;
+  for (const r of settings().rot || []) {
+    const n = +r.n;
+    if (!(n > 0)) continue;
+    if (r.t === 'anom') {
+      const m = ANOM_MULT[ci.attribute];
+      if (m) out.push({ t: r.t, n, mult: m * 100, w: n * m, obj: 'anom' });
+      continue;
+    }
+    const [k, bi, hi] = String(r.t).split('|');
+    const b = ci.skills?.[k]?.[+bi], h = b?.h?.[+hi];
+    if (!h) continue;
+    const pot = S.pot || 0;
+    if ((b.p && pot < b.p) || (b.p0 && pot)) continue; // 지금 잠재력에서 없는 기술
+    const mult = skillMult(h, (S.skill[k] || 1) + mindSkillBonus(S.mind));
+    out.push({ t: r.t, n, mult, w: n * mult / 100, obj: directObj() });
+  }
+  return out;
+}
+function rotGroups(B) {
+  const items = rotItems();
+  if (!items.length) return null;
+  const sk = effectList().filter(x => x.on && x.skillOnly);
+  const sets = Object.keys(G.discs).map(k => [k, set4List(k).filter(x => x.on && x.skillOnly)]).filter(([, l]) => l.length);
+  const groups = new Map();
+  for (const it of items) {
+    const hit = it.obj === 'anom' ? null : it.t; // 속성 이상에는 기술 한정 효과가 붙지 않는다
+    const xs = hit ? sk.filter(x => x.targets.includes(hit)) : [];
+    const x4 = {}, ids = xs.map(x => x.id);
+    for (const [k, l] of sets) {
+      const m = hit ? l.filter(x => x.targets.includes(hit)) : [];
+      if (m.length) { x4[k] = m.flatMap(x => x.fx); ids.push(...m.map(x => x.id)); }
+    }
+    const key = ids.sort().join(',');
+    if (!groups.has(key)) {
+      const comb = [...B.combat, ...xs.flatMap(x => x.fx)];
+      const Bv = { ...B, rot: null, stage: 'combat', combat: [...comb.filter(e => e.src === undefined), ...comb.filter(e => e.src !== undefined)] };
+      groups.set(key, { B: Bv, x4, x4max: maxFx(Object.values(x4), B.lvl), items: [] });
+    }
+    groups.get(key).items.push({ w: it.w, obj: it.obj });
+  }
+  return [...groups.values()];
+}
+// 정렬 기준으로 찾을 수 있는지: 안 되면 안내 문구
+function objProblem() {
+  return settings().obj === 'rot' && !rotItems().length ? '기술 조합에 타격을 하나 이상 넣어 주세요(조건 탭의 정렬 기준 아래).' : '';
 }
 
 /* ---------- 계산 도우미 ---------- */
@@ -545,7 +627,7 @@ function settings() {
     S._set = Object.assign({
       char: S.charKey, targets: {}, obj: ci?.specialty === 'anomaly' ? 'anom' : ci?.specialty === 'stun' ? 'impact' : ci?.specialty === 'armorer' ? 'sharp' : isPartySpec(ci) ? 'roll' : 'dps',
       set4: '', set2: '', mains: { 4: [], 5: [], 6: [] }, others: false, maxOnly: false, noTrash: true, buffs: {}, topK: 30,
-      stage: 'town', fx: {}, enemyDef: 953, grades: {},
+      stage: 'town', fx: {}, enemyDef: 953, grades: {}, rot: [],
     }, st || {}, { char: S.charKey });
   }
   return S._set;
@@ -632,7 +714,7 @@ function baseFor(stage) {
   }
   // 전투 버프(직접 입력)
   const bf = settings().buffs;
-  for (const k of ['hp', 'atk', 'def', 'impact', 'anomMas', 'anomProf', 'enerRegen', 'crit_', 'crit_dmg_', 'pen_', 'pen', 'elem_', 'sheerForce', 'lac_', 'sharp_', 'defIgn_', 'defIgnAll_', 'resIgn_', 'dmgTaken_', 'anomTaken_', 'anomCrit_', 'anomCritDmg_',
+  for (const k of ['hp', 'atk', 'def', 'impact', 'anomMas', 'anomProf', 'enerRegen', 'crit_', 'crit_dmg_', 'pen_', 'pen', 'elem_', 'sheerForce', 'lac_', 'sharp_', 'defIgn_', 'defIgnAll_', 'resIgn_', 'dmgTaken_', 'anomTaken_', 'anomCrit_', 'anomCritDmg_', 'anomDmg_',
     'hp_', 'atk_', 'def_', 'impact_', 'anomMas_', 'enerRegen_']) B.c[k] = 0;
   for (const [k] of BUFF_FIELDS) { const v = +bf[k] || 0; B.c[k] = PCT_KEYS.has(k) ? v / 100 : v; }
   for (const [k] of ENEMY_FIELDS) B.c[k] = (+bf[k] || 0) / 100;
@@ -640,12 +722,13 @@ function baseFor(stage) {
   const on = effectList().filter(x => x.on && !x.skillOnly); // 기술 한정 효과는 그 기술 타격에만(hitScores)
   B.town = on.filter(x => x.stage === 'town').flatMap(x => x.fx);
   B.live = B.town.filter(e => e.live);
-  const cfx = on.filter(x => x.stage === 'combat').flatMap(x => x.fx);
+  const cfx = [...teamFx(), ...on.filter(x => x.stage === 'combat').flatMap(x => x.fx)]; // 파티원 버프는 파티원 스탯으로 정한 고정값
   B.combat = [...cfx.filter(e => e.src === undefined), ...cfx.filter(e => e.src !== undefined)]; // 고정 증가 먼저, 전환은 나중
   B.lvl = S.lvl;
   B.ld = DEF_LEVEL_FACTOR[Math.max(1, Math.min(60, S.lvl))];
   B.edef = enemyDefOf();
   B.stage = stage || settings().stage || 'town';
+  B.rot = settings().obj === 'rot' && !S._inTeam ? rotGroups(B) : null;
   return { B, fixed };
 }
 
@@ -684,12 +767,16 @@ function scopeNote(sc, ci) {
   return '스킬 표의 ' + names.slice(0, 3).join(', ') + (names.length > 3 ? ' 등' : '') + '에만 적용';
 }
 // 원문 자동 효과 한 줄 → 계산 칸·해당 없음 사유
-function autoDst(x, ci) {
+// ci = 버프를 받는 에이전트(속성·특성 대상 판정), wearer = 효과를 가진 에이전트(착용자 속성·전용 용어 판정). 자기 효과면 같다.
+// party: 파티원 버프로 계산할 때 원문 "다른 캐릭터에게만 적용"은 받는 쪽이 다른 에이전트이므로 해당 없음이 아니다
+function autoDst(x, ci, wearer = ci, party = false) {
   const dst = x.stat === 'dmg_' ? 'elem_' : ELEM_DMG.has(x.stat) ? (x.stat === ci.attribute + '_dmg_' ? 'elem_' : null) : x.stat;
   const sp = x.spec, mine = ci.specialty;
-  const why = x.why ? x.why : !dst || (x.attr && x.attr !== ci.attribute) ? '다른 속성이라 해당 없음'
+  const why = x.why && !(party && x.party === 'others') ? x.why : !dst || (x.attr && x.attr !== ci.attribute) ? '다른 속성이라 해당 없음'
+    : x.wattr && x.wattr !== wearer.attribute ? '착용자 속성이 달라 발동 안 함'
+    : x.wspec && x.wspec !== wearer.specialty ? '착용자 특성이 달라 발동 안 함'
     : sp && (sp.startsWith('!') ? sp.slice(1) === mine : sp !== mine) ? '다른 특성 대상이라 해당 없음'
-    : x.need && !(ci.terms || []).includes(x.need) ? `이 에이전트에게 [${x.need}]이 없어 발동 안 함` : '';
+    : x.need && !(wearer.terms || []).includes(x.need) ? `이 에이전트에게 [${x.need}]이 없어 발동 안 함` : '';
   return { dst, why };
 }
 function autoFx(x, dst, val, conv) {
@@ -772,9 +859,9 @@ function statValues(ids, obj) {
   const ci = charInfo();
   const { B, fixed } = baseFor('combat');
   const { v, cnt } = vecOfDiscs(ids, fixed);
-  const f4 = four(cnt);
-  const base = scoreOf(calcFinal(v, B, f4), obj, B);
-  const pct = (w) => (scoreOf(calcFinal(w, B, f4), obj, B) / base - 1) * 100;
+  const f4 = four(cnt), k4 = four4(cnt);
+  const base = scoreOf(calcFinal(v, B, f4, k4), obj, B);
+  const pct = (w) => (scoreOf(calcFinal(w, B, f4, k4), obj, B) / base - 1) * 100;
   const subs = Object.keys(SUB_BASE.S).map(k => {
     const w = Float64Array.from(v); w[KI[k]] += SUB_BASE.S[k];
     return { k, pct: pct(w) };
@@ -794,11 +881,29 @@ function statValues(ids, obj) {
   });
   return { base, subs, mains };
 }
-function four(cnt) { const k = Object.keys(cnt).find(k => cnt[k] >= 4); return k ? set4Fx(k) : null; }
+function four4(cnt) { return Object.keys(cnt).find(k => cnt[k] >= 4) || null; }
+function four(cnt) { const k = four4(cnt); return k ? set4Fx(k) : null; }
+// 효과 목록들의 상한: 고정 증가는 목록(세트)마다 스탯별로 합한 뒤 목록들 중 가장 큰 값, 전환 효과는 모두 넣는다(탐색 상한용).
+// 계단 효과의 add 는 최댓값, 레벨 비례는 지금 레벨 값으로 센다(applyFx 와 같게)
+function maxFx(lists, lvl) {
+  const m = {}, conv = [];
+  for (const l of lists) {
+    const t = {};
+    for (const e of l || []) {
+      if (e.src !== undefined && !e.steps) { conv.push(e); continue; }
+      let val = e.add + (e.perLvl || 0) * lvl;
+      if (e.cap !== undefined && val > e.cap) val = e.cap;
+      t[e.dst] = (t[e.dst] || 0) + val;
+    }
+    for (const [k, v] of Object.entries(t)) m[k] = Math.max(m[k] || 0, v);
+  }
+  return [...Object.entries(m).map(([dst, add]) => ({ dst, add })), ...conv];
+}
 function statsOfDiscs(ids, bf) {
   const { B, fixed } = bf || baseFor();
   const { v, cnt } = vecOfDiscs(ids, fixed);
-  const f = calcFinal(v, B, four(cnt));
+  const k4 = four4(cnt);
+  const f = calcFinal(v, B, k4 ? set4Fx(k4) : null, k4);
   const r = rollOf(ids); f.roll = r.v * 100 + r.s;
   return { f, B, cnt, roll: r };
 }
@@ -905,18 +1010,15 @@ function prepareJob(pin, pre) {
   const targets = targetList();
   // 세트 4개 효과: 6칸에 4세트는 하나뿐이라 상한은 스탯마다 가장 큰 효과
   const setFour = setKeys.map(k => set4Fx(k));
-  const fourOpt = (() => {
-    const m = {}; // 세트마다 같은 스탯 효과를 합한 뒤, (고른) 세트들 중 가장 큰 값
-    for (const fx of need4.length ? need4.map(i => setFour[i]) : setFour) { const t = {}; for (const e of fx) t[e.dst] = (t[e.dst] || 0) + e.add; for (const [k, v] of Object.entries(t)) m[k] = Math.max(m[k] || 0, v); }
-    return Object.entries(m).map(([dst, add]) => ({ dst, add }));
-  })();
-  return { job: { cands, rem, remR, setTwo, setOpt, setFour, fourOpt, fixed, B, targets, obj: st.obj, topK: st.topK || 30, need4, need2, mode: 'strict', slotOrder: order.map(s => s.slot) } };
+  const fourOpt = maxFx(need4.length ? need4.map(i => setFour[i]) : setFour, B.lvl);
+  return { job: { cands, rem, remR, setTwo, setOpt, setFour, fourOpt, setKeys, fixed, B, targets, obj: st.obj, topK: st.topK || 30, need4, need2, mode: 'strict', slotOrder: order.map(s => s.slot) } };
 }
 function startSearch() {
   if (!charInfo() || S.running) return;
   // 세트를 하나도 고르지 않으면 모든 디스크 조합이라 수 분 걸린다: 찾지 않고 고르게 한다
   const [l4, l2] = setLists();
   if (!l4.length && !l2.length) { toast('디스크 세트(4세트 또는 2세트)를 하나 이상 골라 주세요.'); return; }
+  if (objProblem()) { toast(objProblem()); return; }
   const pj = prepareJob();
   if (pj.err) { toast(pj.err); return; }
   const job = pj.job, targets = job.targets;
@@ -941,18 +1043,63 @@ function runJob(job, done, prog) {
     if (type === 'done') done(p);
     return S.running;
   };
-  // 워커는 한 번 만들어 재사용한다(세트 비교는 탐색을 수백 번 돌려 매번 만들면 느림). 중지하면 버리고 다음에 새로 만든다
-  let w = S.idleWorker || null;
-  S.idleWorker = null;
-  if (!w) try { w = new Worker(URL.createObjectURL(new Blob([workerSource()], { type: 'text/javascript' }))); } catch (e) { w = null; }
-  if (w) {
-    S.worker = w;
-    w.onmessage = (e) => { if (e.data.type === 'done') { S.worker = null; S.idleWorker = w; } onMsg(e.data.type, e.data.p); };
-    w.onerror = (e) => { toast('계산 오류: ' + e.message); S.running = false; onSearchDone(); };
-    w.postMessage(job);
-  } else {
-    setTimeout(() => runSearch(job, onMsg), 30); // 워커를 못 쓰면 화면이 잠깐 멈출 수 있음
+  // 병렬: 앞 칸(후보가 적은 칸부터 정렬됨) 후보를 하나씩 고정한 작은 작업으로 나눠 워커 여러 개에 차례로 준다.
+  // 작업을 줄 때마다 지금까지 합친 K번째를 넘겨(gf) 다른 워커가 찾은 결과로도 가지를 친다. 조합이 적으면 한 작업.
+  const c = job.cands, size = c.reduce((p, l) => p * l.length, 1);
+  const nw = S.poolMax || POOL_MAX; // S.poolMax: 점검에서 워커 수를 바꿔 볼 때
+  let tasks = [[]];
+  if (nw > 1 && size > 2e5) {
+    // 작업 수가 워커 수의 30배 이상이 되도록 앞 칸을 1-3개 고정한다(좋은 후보 쪽 작업이 커서 잘게 나눠야 고르게 끝남)
+    let depth = 1, cnt = c[0].length;
+    while (depth < 3 && cnt < nw * 30) cnt *= c[depth++].length;
+    tasks = [[]];
+    for (let d = 0; d < depth; d++) tasks = tasks.flatMap(t => c[d].map((_, i) => [...t, i]));
   }
+  // 워커는 만들어 두고 재사용한다(세트 비교는 탐색을 수백 번 돌려 매번 만들면 느림). 중지하면 버리고 다음에 새로 만든다
+  const want = Math.min(nw, tasks.length);
+  const workers = S.idleWorkers.splice(0, want);
+  while (workers.length < want) { const w = newWorker(); if (!w) break; workers.push(w); }
+  if (!workers.length) { setTimeout(() => runSearch(job, onMsg), 30); return; } // 워커를 못 쓰면 화면이 잠깐 멈출 수 있음
+  S.workers = workers;
+  const t0 = Date.now(), topK = job.topK, best = [], part = new Map();
+  let next = 0, finished = 0, nodes = 0, leaves = 0;
+  const gfOf = () => (best.length >= topK ? { key: best[topK - 1].key, sc: best[topK - 1].sc } : null);
+  const give = (w) => { if (next >= tasks.length) return false; part.set(w, { p: 0, nodes: 0 }); w.postMessage({ task: { fix: tasks[next++], gf: gfOf() } }); return true; };
+  const report = () => {
+    let p = finished, n = nodes;
+    for (const x of part.values()) { p += x.p; n += x.nodes; }
+    onMsg('progress', { p: p / tasks.length, nodes: n, leaves, found: best.length });
+  };
+  for (const w of workers) {
+    w.onmessage = (e) => {
+      if (S.workers !== workers) return; // 중지된 탐색
+      const { type, p } = e.data;
+      if (type === 'progress') { part.set(w, { p: p.p, nodes: p.nodes }); report(); return; }
+      part.delete(w); finished++; nodes += p.nodes; leaves += p.leaves;
+      mergeBest(best, p.best, topK);
+      if (give(w)) { report(); return; }
+      if (part.size) return; // 다른 워커가 아직 찾는 중
+      S.workers = null; S.idleWorkers.push(...workers);
+      onMsg('done', { best, nodes, leaves, ms: Date.now() - t0, aborted: false });
+    };
+    w.onerror = (e) => {
+      if (S.workers !== workers) return;
+      e.preventDefault?.();
+      for (const x of workers) x.terminate();
+      S.workers = null;
+      toast('계산 오류: ' + e.message); S.running = false; onSearchDone();
+    };
+    w.postMessage({ init: job });
+  }
+  for (const w of workers) give(w);
+}
+const POOL_MAX = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
+function newWorker() { try { return new Worker(URL.createObjectURL(new Blob([workerSource()], { type: 'text/javascript' }))); } catch (e) { return null; } }
+// 작업별 상위 목록을 합친다(runSearch better 와 같은 순서: key 큰 순, 같으면 sc 큰 순)
+function mergeBest(into, list, topK) {
+  for (const b of list) into.push(b);
+  into.sort((a, b) => (b.key - a.key) || (b.sc - a.sc));
+  if (into.length > topK) into.length = topK;
 }
 /* ---------- 세트 비교: 4세트 후보마다 (2세트는 자유) 정렬 기준 1위 조합 ---------- */
 function slotIdsOf(job, b) { const ids = [null, null, null, null, null, null]; b.ids.forEach((id, i) => { ids[job.slotOrder[i] - 1] = id; }); return ids; }
@@ -998,6 +1145,7 @@ function set4Candidates() {
 }
 async function compareSets() {
   if (!charInfo() || S.running) return;
+  if (objProblem()) { toast(objProblem()); return; }
   const pre = withSettings(setSel([], []), buildCandidates); // 후보 정리는 한 번만
   const sets = set4Candidates();
   if (!sets.length) { toast('4세트를 맞출 수 있는 세트가 없습니다.'); return; }
@@ -1074,10 +1222,13 @@ function withAgent(key, fn) {
 function partyGain(items, dealer = partyDealer()) {
   if (!dealer) return null;
   if (!items.length) return 0;
-  return withAgent(dealer, () => {
+  const keepIn = S._inTeam;
+  S._inTeam = true; // 딜러가 이 에이전트를 파티원으로 넣어 두었어도 같은 버프를 두 번 세지 않게 딜러의 파티원 버프는 뺀다
+  try { return withAgent(dealer, () => {
     const ci = charInfo(), so = settings().obj;
     const obj = ['dps', 'anom', 'sharp'].includes(so) ? so : ci.specialty === 'anomaly' ? 'anom' : ci.specialty === 'armorer' ? 'sharp' : 'dps';
     const { B, fixed } = baseFor('combat');
+    B.rot = null; // 딜러의 정렬 기준이 기술 조합이어도 여기서는 배율 100% 지수만 본다
     const { v, cnt } = vecOfDiscs(S.plan, fixed), f4 = four(cnt);
     const s0 = scoreOf(calcFinal(v, B, f4), obj, B);
     const add = items.flatMap(({ x, val }) => {
@@ -1086,11 +1237,79 @@ function partyGain(items, dealer = partyDealer()) {
     });
     B.combat = [...add, ...B.combat];
     return s0 > 0 ? scoreOf(calcFinal(v, B, f4), obj, B) / s0 - 1 : 0;
-  });
+  }); } finally { S._inTeam = keepIn; }
 }
+/* ---------- 파티원 버프 ----------
+ * 에이전트마다 파티원을 2명까지 고르면(settings().team), 파티원의 에이전트 효과(핵심 패시브·추가 능력·돌파·잠재력)·장착 엔진·4세트 중
+ * 원문 대상이 파티 전체(party 'all')나 다른 파티원(party 'others')인 버프를 파티원의 지금 장착·성장 값으로 수치를 정해 전투 진입 단계에 더한다.
+ * 스탯 비례 버프(아스트라 초기 공격력의 N% 등)는 파티원 스탯 기준. 기술 한정 버프는 받는 에이전트의 어느 타격인지 알 수 없어 넣지 않는다.
+ * 같은 엔진·세트 버프를 두 파티원이 같이 주면 한 번만. 게임의 "같은 버프 중첩 안 됨"(내가 같은 세트를 낀 경우 등)은 반영하지 않는다. */
+function teamKeys() {
+  const t = settings().team || [];
+  return t.filter((k, i) => k && k !== S.charKey && S.chars[k] && G.chars[k] && t.indexOf(k) === i).slice(0, 2);
+}
+// 효과 수치 하나를 파티원 스탯으로 정한다(applyFx 와 같은 규칙). town = 장비창, cmb = 전투 진입
+function fxValue(e, town, cmb, lvl) {
+  let val;
+  if (e.src === undefined) val = e.add + (e.perLvl || 0) * lvl;
+  else if (e.steps) { const sv = (e.srcTown ? town : cmb)[e.src]; val = 0; for (const st of e.steps) if (sv >= st[0]) val = st[1]; }
+  else { let sv = (e.srcTown ? town : cmb)[e.src]; if (e.srcMax !== undefined && sv > e.srcMax) sv = e.srcMax; val = e.ratio * Math.max(0, sv - (e.thr || 0)); }
+  if (e.cap !== undefined && val > e.cap) val = e.cap;
+  return val;
+}
+// 파티원 key 가 지금 에이전트(받는 쪽)에게 주는 버프 목록: [{ id, from, kind, name, cond, why, on, fx: [{dst, add}] }]
+function teamBuffsOf(key) {
+  const recv = charInfo(), recvKey = S.charKey, keep = S._inTeam;
+  S._inTeam = true;
+  try {
+    return withAgent(key, () => {
+      const ci = charInfo(), out = [];
+      const town = statsOfDiscs(S.plan, baseFor('town')).f, cmb = statsOfDiscs(S.plan, baseFor('combat')).f;
+      const one = (id, kind, name, x, val, conv, extraWhy) => {
+        if (!x.party || x.skill) return;
+        const a = autoDst(x, recv, ci, true);
+        const why = extraWhy || a.why || (!(val > 0) ? '이 단계에는 없음' : '');
+        const fx = why ? [] : autoFx(x, a.dst, val, conv).map(e => ({ dst: e.dst, add: fxValue(e, town, cmb, S.lvl) })); // S.lvl = 파티원 레벨(withAgent)
+        out.push({ id, from: key, kind, name, cond: x.cond || '', why, fx });
+      };
+      // 에이전트 효과: 핵심 스킬·돌파·잠재력 단계는 파티원의 불러온 값
+      for (const r of ci.auto || []) {
+        const vals = r.pot || r.core, idx = r.pot ? (S.pot || 0) : S.core;
+        const val = vals[Math.min(idx, vals.length - 1)];
+        const conv = r.convs ? r.convs[Math.min(r.pot ? Math.max(0, idx - (r.minPot || 0)) : idx, r.convs.length - 1)] : null;
+        one(`t:${key}:a:${r.id}`, 'char', r.text, r, val, conv, S.mind < (r.minMind || 0) ? `${r.minMind}돌파 필요` : '');
+      }
+      const e = S.engine && G.wengines[S.engine.key];
+      if (e) {
+        const ph = Math.max(1, Math.min(5, S.engine.phase || 1));
+        (e.fx || []).forEach((x, i) => one(`t:w:${S.engine.key}:${i}`, 'engine', x.texts[ph - 1], x, x.vals[ph - 1], x.convs ? x.convs[Math.min(ph - 1, x.convs.length - 1)] : null,
+          e.type !== ci.specialty ? '엔진 특성이 달라 발동 안 함' : ''));
+      }
+      const { cnt } = vecOfDiscs(S.plan, new Float64Array(NK)), k4 = four4(cnt);
+      if (k4) (G.discs[k4].fx4 || []).forEach((x, i) => one(`t:s:${k4}:${i}`, 'set', x.text, x, x.val, x.convs ? x.convs[0] : null, x.sharpOnly ? '예리 피해에만 적용' : ''));
+      return out;
+    });
+  } finally { S._inTeam = keep; }
+}
+// 파티원 전체 버프(같은 엔진·세트 버프는 한 번). 켜고 끄기는 settings().fx[id]
+function teamBuffs() {
+  if (S._inTeam || !charInfo()) return [];
+  const keys = teamKeys();
+  if (!keys.length) return [];
+  const ck = JSON.stringify([S.charKey, keys, S.rawVer || 0, localStorage.getItem(LS_EQ) || '', keys.map(k => localStorage.getItem(LS_SET + k) || '')]);
+  if (!S._team || S._team.key !== ck) {
+    const seen = new Set(), list = [];
+    for (const k of keys) for (const b of teamBuffsOf(k)) { if (seen.has(b.id)) continue; seen.add(b.id); list.push(b); }
+    S._team = { key: ck, list };
+  }
+  const fxOn = settings().fx;
+  return S._team.list.map(b => ({ ...b, on: !b.why && (fxOn[b.id] ?? true) }));
+}
+function teamFx() { return teamBuffs().filter(b => b.on).flatMap(b => b.fx); }
 function sameEngine(a, b) { return !!a && !!b && a.key === b.key && a.level === b.level && a.mod === b.mod && a.phase === b.phase && !!a.virtual === !!b.virtual && !!a.assumed === !!b.assumed; }
 async function compareEngines() {
   if (!charInfo() || S.running) return;
+  if (objProblem()) { toast(objProblem()); return; }
   const st = settings();
   const engs = engineCandidates(UI.engVirtual);
   if (S.engine && !engs.some(e => sameEngine(e, S.engine))) engs.unshift({ ...S.engine });
@@ -1146,7 +1365,7 @@ function stopSearch() {
   if (!S.running) return;
   S.running = false;
   if (S.cmpWake) { const w = S.cmpWake; S.cmpWake = null; setTimeout(() => w({ best: [], nodes: 0, ms: 0, aborted: true }), 0); }
-  if (S.worker) { S.worker.terminate(); S.worker = null; S.runInfo = '중지됨'; }
+  if (S.workers) { for (const w of S.workers) w.terminate(); S.workers = null; S.runInfo = '중지됨'; }
   const rs = $('#btnRun'); if (rs) rs.disabled = false;
   const sb = $('#btnStop'); if (sb) sb.disabled = true;
   const ri = $('#runInfo'); if (ri) ri.textContent = S.runInfo;

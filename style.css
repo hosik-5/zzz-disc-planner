@@ -260,6 +260,14 @@ details.sfd summary { cursor: pointer; color: var(--muted); }
 .trow > span:first-child { color: var(--accent); font-weight: 700; }
 .trow .x { border: 0; background: transparent; color: var(--muted); padding: 0; }
 .trow .x:hover { color: var(--bad); }
+.rotbox { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.teamrow { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+.tbuff { display: flex; gap: 6px; align-items: center; font-size: 12px; padding: 3px 6px; background: #1a1a1a; margin-bottom: 2px; white-space: nowrap; }
+.tbuff > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tbuff em { font-style: normal; }
+.tbuff.na { opacity: .55; }
+.trow.rot > span:first-child { display: flex; flex-direction: column; min-width: 0; }
+.trow.rot > span:first-child em { font-style: normal; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .addchips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .addchips .c { padding: 2px 9px; border-radius: 0; font-size: 13px; border: 1px dashed #3a4253; background: transparent; color: var(--muted); }
 .addchips .c:hover { color: var(--accent); border-color: var(--accent); }

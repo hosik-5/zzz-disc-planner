@@ -144,6 +144,68 @@ try {
   await ev(`UI.tab='res'; renderSearch(); renderResults()`); await sleep(800); await shot('2b_roll.png');
   await ev(`settings().obj = ${JSON.stringify(rchk.keepObj)}`);
 
+  // 기술 조합: (1) 지금 장착 점수 = Σ 횟수 × 배율 × 타격별 점수(성장 계산 hitScores 와 같은 식)
+  // (2) 같은 세트·목표로 탐색 상위 30 = 후보 전수 조사. 기술 한정 효과가 붙는 타격 + 아닌 타격 + 속성 이상 1회를 섞는다
+  const rot = JSON.parse(await ev(`(() => {
+    const st = settings(), ci = charInfo(); const keepObj = st.obj;
+    const hits = []; for (const k of SKILL_CATS) (ci.skills?.[k] || []).forEach((b, bi) => { if (!b.p && !b.p0) b.h.forEach((h, hi) => hits.push(k + '|' + bi + '|' + hi)); });
+    const sk = new Set([...effectList(), ...Object.keys(G.discs).flatMap(k => set4List(k))].filter(x => x.on && x.skillOnly).flatMap(x => x.targets));
+    const pickT = [hits.find(t => sk.has(t)), hits.find(t => !sk.has(t))].filter(Boolean);
+    st.rot = [...pickT.map((t, i) => ({ t, n: i + 1 })), { t: 'anom', n: 2 }];
+    st.obj = 'rot';
+    const it = rotItems(), ids = S.equipped;
+    const hs = hitScores(ids, directObj()), x = statsOfDiscs(ids, baseFor('combat'));
+    const base = scoreOf(x.f, directObj(), x.B), an = scoreOf(x.f, 'anom', x.B);
+    const manual = it.reduce((s, r) => s + r.w * (r.obj === 'anom' ? an : (hs[r.t] ?? base)), 0);
+    const only = new Set([st.set4, st.set2]);
+    const cand = buildCandidates().map(s => s.list.map(x => x.d.idx));
+    const tl = targetList(), bf = baseFor();
+    const res = [], pick = [];
+    (function rec(i){ if (i===6){ const c={}; for(const id of pick){const k=S.discs[id].setKey;c[k]=(c[k]||0)+1;}
+        if((c[st.set4]||0)<4||(c[st.set2]||0)<2) return;
+        const r = statsOfDiscs(pick, bf); if (deficitOf(r.f, tl) > 0) return;
+        res.push(+scoreOf(r.f, 'rot', r.B).toFixed(3)); return; }
+      for (const id of cand[i]) { pick[i]=id; rec(i+1); } })(0);
+    return JSON.stringify({ items: it.map(r => [r.t, +r.w.toFixed(3)]), skillHit: !!pickT[0] && sk.has(pickT[0]), got: +scoreOf(x.f, 'rot', x.B).toFixed(3), manual: +manual.toFixed(3),
+      candTop30: res.sort((a, b) => b - a).slice(0, 30), keepObj });
+  })()`));
+  await ev(`renderSearch(); startSearch()`);
+  await waitFor(`!S.running`);
+  const rotGot = JSON.parse(await ev(`JSON.stringify(S.results.map(r => +scoreOf(statsOfDiscs(r.ids).f, 'rot', baseFor().B).toFixed(3)))`));
+  console.log('기술 조합:', JSON.stringify(rot.items), '기술 한정 타격 포함:', rot.skillHit ? '예' : '아니오', '점수 = 타격별 합:', Math.abs(rot.got - rot.manual) < 1e-6 * Math.max(1, rot.manual) ? '예' : `아니오 (${rot.got} / ${rot.manual})`,
+    '후보 전수 30개 일치:', JSON.stringify(rotGot) === JSON.stringify(rot.candTop30) ? '예' : '아니오 ' + JSON.stringify([rotGot.slice(0, 3), rot.candTop30.slice(0, 3)]));
+  await ev(`UI.tab='cond'; renderSearch()`); await sleep(500); await shot('2c_rot.png');
+  await ev(`settings().obj = ${JSON.stringify(rot.keepObj)}; settings().rot = []`);
+
+  // 파티원 버프: 켜진 파티 버프가 가장 많은 보유 에이전트 2명을 파티원으로 넣고, 버프 목록·점수 변화, 탐색 상위 30 = 후보 전수 조사
+  const team = JSON.parse(await ev(`(() => {
+    const st = settings();
+    const cnt = Object.keys(S.chars).filter(k => k !== S.charKey && G.chars[k]).map(k => { st.team = [k]; return [k, teamBuffs().filter(b => b.on).length]; }).sort((a, b) => b[1] - a[1]);
+    st.team = cnt.slice(0, 2).map(x => x[0]);
+    const list = teamBuffs().map(b => [charName(b.from), b.kind, b.on, b.why, b.fx.map(e => e.dst + '+' + +e.add.toFixed(4)).join(',')]);
+    const sc = () => { const x = statsOfDiscs(S.equipped); return scoreOf(x.f, st.obj, x.B); };
+    const s1 = sc(); const s0 = withSettings({ team: [] }, sc);
+    const only = new Set([st.set4, st.set2]);
+    const cand = buildCandidates().map(s => s.list.map(x => x.d.idx));
+    const tl = targetList(), bf = baseFor();
+    const res = [], pick = [];
+    (function rec(i){ if (i===6){ const c={}; for(const id of pick){const k=S.discs[id].setKey;c[k]=(c[k]||0)+1;}
+        if((c[st.set4]||0)<4||(c[st.set2]||0)<2) return;
+        const r = statsOfDiscs(pick, bf); if (deficitOf(r.f, tl) > 0) return;
+        res.push(+scoreOf(r.f, st.obj, r.B).toFixed(3)); return; }
+      for (const id of cand[i]) { pick[i]=id; rec(i+1); } })(0);
+    return JSON.stringify({ team: st.team.map(charName), list, gain: +(s1 / s0 - 1).toFixed(4), candTop30: res.sort((a, b) => b - a).slice(0, 30) });
+  })()`));
+  await ev(`renderSearch(); startSearch()`);
+  await waitFor(`!S.running`);
+  const teamGot = JSON.parse(await ev(`JSON.stringify(S.results.map(r => +scoreOf(statsOfDiscs(r.ids).f, settings().obj, baseFor().B).toFixed(3)))`));
+  console.log('파티원:', team.team.join(', '), '버프', team.list.length, '개, 지금 장착 점수 변화', (team.gain * 100).toFixed(2) + '%');
+  for (const b of team.list) console.log('   ', JSON.stringify(b));
+  console.log('파티원 포함 후보 전수 30개 일치:', JSON.stringify(teamGot) === JSON.stringify(team.candTop30) ? '예' : '아니오 ' + JSON.stringify([teamGot.slice(0, 3), team.candTop30.slice(0, 3)]));
+  await ev(`UI.tab='cond'; render()`); await sleep(500);
+  await ev(`document.querySelector('#secTeam')?.scrollIntoView()`); await sleep(300); await shot('2d_team.png');
+  await ev(`settings().team = []; render()`);
+
   // 세트 여러 개: 4세트 {A,B}·2세트 {B,C} 탐색 상위 30 = 세트 쌍(A-B, A-C, B-B, B-C)마다 탐색한 결과를 합친 상위 30
   const multi = JSON.parse(await ev(`(() => { const st = settings(); const cnt = {}; for (const d of S.discs) cnt[d.setKey] = (cnt[d.setKey]||0)+1;
     const top = Object.entries(cnt).sort((a,b)=>b[1]-a[1]).map(x=>x[0]); const A = setLists(st)[0][0], B = top.find(k => k !== A), C = top.find(k => k !== A && k !== B); return JSON.stringify([[A, B], [B, C]]); })()`));
@@ -159,6 +221,30 @@ try {
   await waitFor(`!S.running`);
   const mgot = JSON.parse(await ev(`JSON.stringify(${sc})`));
   console.log('세트 여러 개:', JSON.stringify(multi), JSON.stringify(mgot.slice(0, 5)), '세트 쌍별 탐색 합친 30개 일치:', JSON.stringify(mgot) === JSON.stringify(pairs) ? '예' : '아니오 ' + JSON.stringify(pairs.slice(0, 5)));
+  // 병렬 탐색 = 워커 1개 탐색: 4세트만 고정(2세트 자유)한 큰 탐색을 둘 다 돌려 상위 30 점수와 시간을 비교한다
+  const par = {};
+  for (const [name, n] of [['단일', 1], ['병렬', 0]]) {
+    await ev(`S.poolMax = ${n}; Object.assign(settings(), setSel([${JSON.stringify(multi[0][0])}], [])); renderSearch(); startSearch()`);
+    await waitFor(`!S.running`, 600000);
+    par[name] = JSON.parse(await ev(`JSON.stringify({ info: S.runInfo, top: ${sc} })`));
+  }
+  // 목표를 못 채울 때(가까운 조합 모드)도 같은지: 치명타 확률 목표를 크게 잡는다
+  const nearSc = `S.results.map(r => { const x = statsOfDiscs(r.ids); return [+deficitOf(x.f, targetList()).toFixed(6), +scoreOf(x.f, settings().obj, x.B).toFixed(3)]; })`;
+  const nearR = {};
+  for (const [name, n] of [['단일', 1], ['병렬', 0]]) {
+    await ev(`S.poolMax = ${n}; settings().targets = { ...settings().targets, crit_: '150' }; renderSearch(); startSearch()`);
+    await waitFor(`!S.running`, 600000);
+    nearR[name] = await ev(`JSON.stringify(${nearSc})`);
+  }
+  await ev(`delete settings().targets.crit_`);
+  console.log('가까운 조합 병렬 = 단일:', nearR['단일'] === nearR['병렬'] && nearR['병렬'] !== '[]' ? '예' : '아니오 ' + nearR['단일'].slice(0, 120) + ' / ' + nearR['병렬'].slice(0, 120));
+  await ev(`S.poolMax = 0`);
+  // 중지: 탐색 중 중지하면 워커가 모두 멈추고, 다시 찾으면 결과가 나온다
+  await ev(`(() => { startSearch(); return new Promise(r => setTimeout(() => { stopSearch(); r(); }, 300)); })()`);
+  const stopped = await ev(`JSON.stringify({ running: S.running, workers: S.workers })`);
+  await ev(`startSearch()`); await waitFor(`!S.running`, 600000);
+  console.log('중지 뒤 다시 찾기:', stopped, await ev(`S.results.length`) === 30 ? '결과 30개' : '결과 이상');
+  console.log('병렬 탐색:', `단일 ${par['단일'].info} / 병렬 ${par['병렬'].info}`, '상위 30 일치:', JSON.stringify(par['단일'].top) === JSON.stringify(par['병렬'].top) && par['병렬'].top.length ? '예' : '아니오 ' + JSON.stringify([par['단일'].top.slice(0, 3), par['병렬'].top.slice(0, 3)]));
   await ev(`Object.assign(settings(), setSel([], []))`);
 
   // 세트를 하나도 고르지 않으면 찾지 않고 고르라는 안내만 띄운다(모든 디스크 조합은 수 분 걸림)

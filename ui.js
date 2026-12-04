@@ -34,7 +34,7 @@ function fmtDelta(k, d, plain) {
   return `<span class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '▲' : '▼'} ${txt}</span>`;
 }
 function rollText(v, sv) { return `${v}<span class="rs2"> + ${sv}</span>`; }
-function fmtScore(obj, v) { if (obj === 'roll') return rollText(Math.floor(v / 100), Math.round(v % 100)); return obj === 'dps' || obj === 'anom' || obj === 'sharp' ? Math.round(v).toLocaleString() : fmt(obj, v); }
+function fmtScore(obj, v) { if (obj === 'roll') return rollText(Math.floor(v / 100), Math.round(v % 100)); return obj === 'dps' || obj === 'anom' || obj === 'sharp' || obj === 'rot' ? Math.round(v).toLocaleString() : fmt(obj, v); }
 // 정렬 기준 값 차이: 유효 옵션 점수는 점수 차, 나머지는 % 차
 function scDelta(obj, a, b) {
   if (obj !== 'roll') return pctDelta(a, b);
@@ -73,7 +73,9 @@ function engName(k) { return G.wengines[k]?.ko || k; }
 const STAGE_KO = { town: '장비창', combat: '전투 진입' };
 const COMBAT_PCT = new Set(['atk_', 'hp_', 'def_', 'impact_', 'anomMas_', 'enerRegen_']);
 const OBJ_STATS = { dps: ['atk', 'crit_', 'crit_dmg_', 'elem_', 'sheerForce', 'pen', 'pen_'], anom: ['atk', 'anomProf', 'elem_', 'pen', 'pen_'], sharp: ['def', 'crit_', 'elem_', 'lac_', 'sharp_', 'defIgn_', 'pen', 'pen_'] };
-for (const k in OBJ_STATS) OBJ_STATS[k].push('defIgnAll_', 'resIgn_', 'dmgTaken_', ...(k === 'anom' ? ['anomTaken_', 'anomCrit_', 'anomCritDmg_'] : [])); // 에이전트 효과로 생기는 방어 무시·저항 무시
+for (const k in OBJ_STATS) OBJ_STATS[k].push('defIgnAll_', 'resIgn_', 'dmgTaken_', ...(k === 'anom' ? ['anomTaken_', 'anomCrit_', 'anomCritDmg_', 'anomDmg_'] : [])); // 에이전트 효과로 생기는 방어 무시·저항 무시
+// 기술 조합은 직접 피해·속성 이상 타격을 섞으므로 세 지수의 스탯을 모두 본다(후보 정리에서 관련 스탯이 빠지지 않게)
+OBJ_STATS.rot = [...new Set([...OBJ_STATS.dps, ...OBJ_STATS.anom, ...OBJ_STATS.sharp])];
 // 명파 전용(관입력)·단조 전용(절상·예리) 스탯은 그 특성에서만 보인다
 function statShown(s, ci) {
   if (s.k === 'enerRegen' && !ci.stats.enerRegen) return false; // 명파·단조 일부는 에너지를 쓰지 않는다(기본값 0)
@@ -96,7 +98,7 @@ function relevantKeys() {
   for (const s of relevantStats()) for (const k of STAT_KEYS[s] || []) ks.add(k);
   return ks;
 }
-const DMG_OBJ = new Set(['dps', 'anom', 'sharp']);
+const DMG_OBJ = new Set(['dps', 'anom', 'sharp', 'rot']);
 // 정렬 기준 값이 어느 단계 값인지: 피해 지수는 항상 전투 진입
 function objStage(obj) { return DMG_OBJ.has(obj) ? '전투 기준' : obj === 'roll' ? '' : STAGE_KO[settings().stage || 'town']; }
 // 정렬 기준 목록 순서: 이 캐릭터에 맞는 피해 지수 → 유효 옵션 점수 → 주요 스탯, 나머지는 "그 외"
@@ -112,7 +114,7 @@ function objOrder(ci) {
   for (const k of PEN) { const i = stats.indexOf(k); if (i >= 0) { stats.splice(i, 1); if (sp !== 'rupture') stats.push(k); } }
   const NO_DISC = new Set(['lac_', 'sharp_', 'defIgn_']); // 디스크로 바뀌지 않는 값은 정렬 기준으로 쓸모없음
   const ok = (k) => OBJECTIVES.some(o => o.k === k) && !NO_DISC.has(k) && (!STAT_BY[k] || statShown(STAT_BY[k], ci));
-  const rec = [...new Set([...idx, 'roll', ...stats])].filter(ok);
+  const rec = [...new Set([...idx, ...(isPartySpec(ci) ? [] : ['rot']), 'roll', ...stats])].filter(ok);
   const rest = OBJECTIVES.map(o => o.k).filter(k => ok(k) && !rec.includes(k));
   return { rec, rest };
 }
@@ -847,6 +849,7 @@ function renderSearch() {
           const opt = (k) => { const o = OBJECTIVES.find(x => x.k === k); return `<option value="${k}" ${k === st.obj ? 'selected' : ''}>${esc(k === 'elem_' ? statLabel('elem_') + ' 최대' : o.ko.split(' = ')[0])}</option>`; };
           return `<optgroup label="이 캐릭터 추천">${rec.map(opt).join('')}</optgroup><optgroup label="그 외">${rest.map(opt).join('')}</optgroup>`;
         })()}</select>
+        ${st.obj === 'rot' ? rotEditor(ci, st) : ''}
       </section>
       <section class="sec" id="secSets">
         <h3>디스크 세트</h3>
@@ -867,6 +870,7 @@ function renderSearch() {
         </div>
         ${statsShown.some(s => !isSet(s.k)) ? `<select class="inp addsel" id="addTarget"><option value="">＋ 목표 스탯 추가</option>${statsShown.filter(s => !isSet(s.k)).map(s => `<option value="${s.k}">${statLabel(s.k)}</option>`).join('')}</select>` : ''}
       </section>
+      ${teamSection(ci, st)}
       <section class="sec">
         <h3>디스크 범위</h3>
         <label class="switch"><input type="checkbox" id="inOthers" ${st.others ? 'checked' : ''}><span></span>다른 에이전트가 장착한 디스크도 사용</label>
@@ -909,12 +913,17 @@ function renderSearch() {
     const inp = $(`.tgt[data-k="${k}"]`); if (inp) { inp.focus(); inp.select(); }
   };
   $('#inObj').onchange = (e) => { st.obj = e.target.value; saveSettings(); renderBuild(); renderSearch(); };
+  el.querySelectorAll('.rotn').forEach(inp => inp.oninput = () => { st.rot[+inp.dataset.i].n = inp.value; saveSettings(); renderBuild(); });
+  el.querySelectorAll('.rotx').forEach(b => b.onclick = () => { st.rot.splice(+b.dataset.i, 1); saveSettings(); render(); });
+  const addRot = $('#addRot'); if (addRot) addRot.onchange = () => { if (!addRot.value) return; (st.rot ||= []).push({ t: addRot.value, n: 1 }); saveSettings(); render(); };
   $('#setPick').onclick = openSetPicker;
   el.querySelectorAll('.mainrow .c').forEach(c => c.onclick = () => {
     const arr = st.mains[c.dataset.slot]; const i = arr.indexOf(c.dataset.k);
     if (i >= 0) arr.splice(i, 1); else arr.push(c.dataset.k);
     c.classList.toggle('on'); saveSettings(); updateEstimate();
   });
+  el.querySelectorAll('.teamsel').forEach(sel => sel.onchange = () => { const t = (st.team ||= []); t[+sel.dataset.i] = sel.value; st.team = t.filter(Boolean); saveSettings(); render(); });
+  el.querySelectorAll('.tbuff input').forEach(cb => cb.onchange = () => { st.fx[cb.dataset.id] = cb.checked; saveSettings(); render(); });
   $('#inOthers').onchange = (e) => { st.others = e.target.checked; saveSettings(); updateEstimate(); };
   $('#inMaxOnly').onchange = (e) => { st.maxOnly = e.target.checked; saveSettings(); updateEstimate(); };
   $('#inEnemyDef').onchange = (e) => { st.enemyDef = Math.max(0, +e.target.value || 0); saveSettings(); renderBuild(); };
@@ -928,6 +937,46 @@ function renderSearch() {
   renderSetCmp();
   renderEngCmp();
 }
+// 파티원: 2명까지 고르면 그들의 지금 장착으로 정한 파티 버프를 전투 진입에 더한다. 버프마다 켜고 끈다
+function teamSection(ci, st) {
+  const cand = Object.keys(S.chars).filter(k => k !== S.charKey && G.chars[k]).sort((a, b) => (S.chars[b].level || 0) - (S.chars[a].level || 0) || charName(a).localeCompare(charName(b)));
+  const keys = teamKeys();
+  const sel = (i) => `<select class="inp teamsel" data-i="${i}"><option value="">파티원 ${i + 1} 없음</option>${cand.filter(k => k === keys[i] || !keys.includes(k)).map(k =>
+    `<option value="${k}" ${k === keys[i] ? 'selected' : ''}>${esc(charName(k))} (${SPEC[G.chars[k].specialty] || ''})</option>`).join('')}</select>`;
+  const list = teamBuffs();
+  const val = (e) => { const s = STAT_BY[e.dst]; return `${fxLabel(e.dst)} +${PCT_KEYS.has(e.dst) || s?.t === 'pct' ? +(e.add * 100).toFixed(1) + '%' : Math.round(e.add).toLocaleString()}`; };
+  // 한 줄: 파티원 · 출처 · 수치(또는 해당 없음 사유). 원문·조건은 마우스를 올리면 보인다
+  const rows = list.map(b => `<label class="tbuff ${b.why ? 'na' : ''}" title="${esc(b.name + (b.cond ? ' (' + b.cond + ')' : ''))}"><input type="checkbox" data-id="${esc(b.id)}" ${b.on ? 'checked' : ''} ${b.why ? 'disabled' : ''}>
+    <b>${esc(charName(b.from))}</b><em class="xs muted">${{ char: '효과', engine: '엔진', set: '4세트' }[b.kind]}</em><span>${b.why ? `<span class="muted">${esc(b.why)}</span>` : esc(b.fx.map(val).join(', '))}</span></label>`).join('');
+  return `<section class="sec" id="secTeam"><h3>파티원 <span class="muted">파티 버프를 전투 진입에 더함</span></h3>
+    <div class="teamrow">${sel(0)}${sel(1)}</div>
+    ${keys.length ? (rows || '<div class="est">이 파티원들이 주는 파티 버프가 없습니다.</div>') : ''}
+    ${keys.length ? '<div class="xs muted">파티원의 지금 장착(디스크·엔진)과 불러온 성장 값 기준. 기술 한정 버프와 같은 버프 중첩 제한은 넣지 않습니다.</div>' : ''}</section>`;
+}
+// 기술 조합 편집: 고른 타격(스킬 종류·블록·타격 이름, 지금 배율)마다 횟수. 속성 이상은 1회 기본 배율
+function rotLabel(ci, t) {
+  if (t === 'anom') return { name: '속성 이상 1회', sub: (ATTR[ci.attribute]?.ko || '') + ' 속성 이상' + (['fire', 'electric', 'ether'].includes(ci.attribute) ? '(1틱)' : '') };
+  const [k, bi, hi] = String(t).split('|'), b = ci.skills?.[k]?.[+bi], h = b?.h?.[+hi];
+  return h ? { name: h[0], sub: SKILL_KO[k] + ' · ' + b.n } : { name: '없는 타격', sub: String(t) };
+}
+function rotEditor(ci, st) {
+  const items = rotItems(), byT = new Map(items.map(x => [x.t, x]));
+  const pot = S.pot || 0, has = (b) => (b.p ? pot >= b.p : true) && (b.p0 ? !pot : true);
+  const rows = (st.rot || []).map((r, i) => {
+    const L = rotLabel(ci, r.t), it = byT.get(r.t);
+    return `<div class="trow rot"><span title="${esc(L.sub)}">${esc(L.name)}<em class="xs muted">${esc(L.sub)}</em></span>
+      <span class="tin"><input class="inp rotn" data-i="${i}" type="number" step="any" min="0" value="${esc(r.n)}"><em>회</em></span>
+      <span class="curv">${it ? '배율 ' + +it.mult.toFixed(1) + '%' : '<span class="ng">지금 없음</span>'}</span>
+      <button class="x rotx" data-i="${i}" title="빼기">✕</button></div>`;
+  }).join('');
+  const L = (k) => (S.skill[k] || 1) + mindSkillBonus(S.mind);
+  const groups = SKILL_CATS.map(k => `<optgroup label="${SKILL_KO[k]} (Lv${L(k)})">${(ci.skills?.[k] || []).map((b, bi) => has(b) ? b.h.map((h, hi) =>
+    `<option value="${k}|${bi}|${hi}">${esc(b.n.split(':').slice(-1)[0].trim())} · ${esc(h[0])} (${+skillMult(h, L(k)).toFixed(1)}%)</option>`).join('') : '').join('')}</optgroup>`).join('');
+  const anom = ANOM_MULT[ci.attribute] ? `<optgroup label="속성 이상"><option value="anom">${esc(rotLabel(ci, 'anom').sub)} 1회 (${+(ANOM_MULT[ci.attribute] * 100).toFixed(1)}%)</option></optgroup>` : '';
+  return `<div class="rotbox"><div class="xs muted">한 사이클에 쓰는 타격과 횟수를 넣으면 Σ 횟수 × 스킬 배율 × 그 타격 피해로 비교합니다. 기술 한정 효과(에이전트·엔진·4세트)는 그 타격에만, 속성 이상은 공격력 × 기본 배율로 셉니다.</div>
+    <div class="targets">${rows}</div>
+    <select class="inp addsel" id="addRot"><option value="">＋ 타격 추가</option>${groups}${anom}</select></div>`;
+}
 function onSearchStart() {
   const r = $('#btnRun'), s = $('#btnStop');
   if (r) r.disabled = true; if (s) s.disabled = false;
@@ -938,7 +987,7 @@ function onSearchStart() {
 function onSearchDone(cmp) { UI.tab = cmp === 'eng' ? 'eng' : cmp ? 'set' : S.results.length ? 'res' : UI.tab; renderSearch(); }
 
 // 결과를 찾을 때의 정렬 기준·단계·목표. 바뀌면 결과 순서가 맞지 않으니 다시 찾으라고 알린다
-function resultKey() { const st = settings(); return JSON.stringify([st.obj, st.stage || 'town', targetList(), st.grades, enemyDefOf(), st.fx, st.buffs]); }
+function resultKey() { const st = settings(); return JSON.stringify([st.obj, st.stage || 'town', targetList(), st.grades, enemyDefOf(), st.fx, st.buffs, st.obj === 'rot' ? rotItems().map(x => [x.t, +x.w.toFixed(4)]) : 0, teamFx()]); }
 // 세트 비교 표: 4세트마다 1위 조합, 정렬 기준 큰 순. 4세트 효과 칩을 눌러 조건부 효과를 켜고 끈다.
 function set4Short(x) {
   const g = G.discs[x.setKey].fx4[+x.id.split(':')[2]];

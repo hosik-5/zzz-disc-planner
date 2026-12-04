@@ -120,7 +120,12 @@ STAT_ALT = "|".join(re.escape(n) for n, _, _ in ENG_STAT)
 SUBJ = r"(?:착용자의 |착용자가 주는 |자신의 |파티 내 모든 캐릭터의 )?"
 # "치명타 피해가 추가로 22% 증가", "치명타 확률이 8초 동안 20% 증가", "추가로 15초 동안 20% 증가"도 같은 효과로 읽는다
 DUR = r"(?:추가로 )?(?:[\d.]+초 동안 )?"
-HIT_RX = re.compile(r"(" + STAT_ALT + r")[이가] " + DUR + r"([\d.]+)(%|pt) (?:추가로 )?(?:증가|상승)")
+# "[이상 장악력]이 60pt 증가"(괄호로 감싼 이름), "공격력이 500pt만큼 증가"도 같은 효과로 읽는다
+HIT_RX = re.compile(r"\[?(" + STAT_ALT + r")\]?[이가] " + DUR + r"([\d.]+)(%|pt)(?:만큼)? (?:추가로 )?(?:증가|상승)")
+# "불 속성 피해 및 전기 속성 피해가 15% 증가", "이상 장악력과 이상 마스터리가 10pt 증가": 앞 스탯도 같은 값
+SHARED_RX = re.compile(r"(" + STAT_ALT + r")(?: 및 |과 |와 )(?=\[?(?:" + STAT_ALT + r")\]?[이가] )")
+# 다음 문장이 스택 상한: "최대 중첩: 2스택…", "지속 시간: 20초, 최대 중첩: 2스택…"
+NEXT_STACK = r"\(?(?:지속 시간[:：]? ?[\d.]+초,? ?)?(?:최대 중첩|최대 \d+스택)"
 # "공격력 1000pt 및 치명타 피해 30%가 증가": 스탯 두 개가 한 동사에 묶인 문장
 PAIR_RX = re.compile(r"(" + STAT_ALT + r") ([\d.]+)(%|pt) 및 (" + STAT_ALT + r") ([\d.]+)(%|pt)[이가] (?:증가|상승)")
 
@@ -195,7 +200,7 @@ def engine_effects(ko_detail):
 def set4_effects(desc4):
     """디스크 세트 4개 효과에서 착용자 스탯이 오르는 문장을 뽑는다(엔진과 같은 규칙, 단계 없음)."""
     sents = split_sents(desc4 or "")
-    out = [dict(stat=x["stat"], val=x["vals"][0], on=x["on"], why=x["why"], cond=x["cond"], attr=x["attr"], spec=x["spec"], conv=x["conv"],
+    out = [dict(stat=x["stat"], val=x["vals"][0], on=x["on"], why=x["why"], cond=x["cond"], attr=x["attr"], wattr=x["wattr"], wspec=x["wspec"], party=x["party"], spec=x["spec"], conv=x["conv"],
                 skill=x["skill"], refs=x["refs"], soft=x["soft"], phrase=x["phrase"], convs=x["convs"], lvl=x["lvl"],
                 entry=False, text=x["text"]) for x in auto_phase([sents], ["착용자"])]
     # "착용자가 불 속성 예리 피해를 줄 때 적의 방어력 20%를 무시" (별의 비석): 예리 피해의 방어 무시
@@ -261,14 +266,21 @@ def phase_effects(phases):
 #  - 전환형("X의 N%만큼 Y 증가"): 원천 스탯 × 비율 (최대치가 있으면 상한)
 #  - 특정 기술 한정·조건부·상태 조건도 켜 둔다(목록에 조건을 적고 끌 수 있음)
 #  - 계산에 넣지 않는 것: 다른 캐릭터에게만 주는 버프(자신 제외), 다른 특성 대상 버프, 축적·회복 같은 피해 밖 수치
-ELEM_ALL = {"물리": "physical", "불": "fire", "얼음": "ice", "전기": "electric", "에테르": "ether", "바람": "wind"}
+# 속성 이상 이름 → 그 이상을 일으키는 속성
+ANOM_ATTR = {"강타": "physical", "작열": "fire", "감전": "electric", "쇄빙": "ice", "침식": "ether", "풍화": "wind"}
+ELEM_ALL = {"물리": "physical", "불": "fire", "얼음": "ice", "전기": "electric", "에테르": "ether", "바람": "wind", "루멘": "lumiflux"}
 SPEC_KO = {"강공": "attack", "격파": "stun", "이상": "anomaly", "지원": "support", "방어": "defense", "명파": "rupture", "단조": "armorer"}
 SKILL_ONLY = re.compile(r"(\]|스킬|공격)\s*(?:으로|로|이|가|은|는|의)?\s*(?:타깃의|적의|적에게|타깃에게)?\s*$")
 HEAD_SKILL = re.compile(r"(?:으로|로|발동해) 주는|피해의 |\] 효과(?:는|가)|후속 |해당 (?:스킬|공격|피해)|이번 공격|현재 스킬")
 OTHER_RX = re.compile(r"다른 캐릭터|착용자 이외|착용자 외|자신 이외|자신을 제외|다른 파티원|다른 에이전트")
+# 파티 전체 대상: "파티 내 모든 캐릭터의", "모든 유닛이 해당 적에게", "아스트라 야오 및 출전 캐릭터의" ("파티 내 임의의 캐릭터가 …시"는 발동 조건이라 뺀다)
+PARTY_ALL_RX = re.compile(r"파티 내 (?:다른 )?모든|모든 (?:파티원|유닛|아군)|출전 캐릭터|파티원 전체|파티 전체")
+# scan_char 의 적 약화 이름: 적에게 걸리므로 파티 전체가 받는다
+FOE_NAMES = {"적 방어력 감소", "적 속성 저항 감소", "적이 받는 피해", "적이 받는 이상 피해"}
 STACK_RX = re.compile(r"최대 (?:중첩|보유|누적|중첩 횟수)?[:：]? ?(\d+)\s*(?:스택|회 중첩|중첩)|최대 중첩 횟수[:：]? ?(\d+)")
 PER_RX = re.compile(r"[\d.]+(?:pt|%|회)?당|스택당|마다")
-COOLDOWN = re.compile(r"[\d.]+초(?:마다| 동안)[^,.]*최대 \d+회[^,.]*|[\d.]+초마다")
+# 재사용 대기("10초마다 최대 1회")는 비례로 보지 않는다. "0.5초마다 해당 버프 효과가 추가로"처럼 시간마다 커지는 것은 남긴다
+COOLDOWN = re.compile(r"[\d.]+초(?:마다| 동안)[^,.]*최대 \d+회[^,.]*|[\d.]+초마다(?![^,.]*추가로)")
 CONV_REV_RX = re.compile(r"(" + STAT_ALT + r")[이가] (?:\S+ ){0,3}?초기 (" + STAT_ALT + r")의 ([\d.]+)%만큼 (?:추가로 )?(?:증가|상승)")
 CONV_RX = re.compile(r"(초기 )?(" + STAT_ALT + r")(?:의|) ([\d.]+)%만큼 (?:\S+ ){0,3}?(" + STAT_ALT + r")[이가] (?:추가로 )?(?:증가|상승)")
 FROM_KEY = {"공격력": "atk", "방어력": "def", "HP 최대치": "hp", "충격력": "impact", "이상 장악력": "anomMas", "이상 마스터리": "anomProf",
@@ -343,8 +355,8 @@ def prop_hits(s, nxt=""):
     return out
 
 
-def scan_char(s, nxt=""):
-    """문장 하나에서 (표시 이름, 키, 값, 시작 위치, 속성, 전환 정보) 목록"""
+def scan_char(s, nxt="", prev=""):
+    """문장 하나에서 (표시 이름, 키, 값, 시작 위치, 속성, 전환 정보) 목록. prev: 앞 문장("해당 버프 효과가 추가로"가 가리키는 효과)"""
     out = []
     props = prop_hits(s, nxt)
     spans = [x[6] for x in props]
@@ -358,6 +370,14 @@ def scan_char(s, nxt=""):
         key = pct_key if unit == "%" else pt_key
         if key:
             out.append((name, key, float(h.group(2)) / (100 if unit == "%" else 1), h.start(), None, None))
+    for m in SHARED_RX.finditer(s):
+        h = HIT_RX.match(s, m.end())
+        if not h or inside(m.start()):
+            continue
+        pct_key, pt_key = next((p, q) for n, p, q in ENG_STAT if n == m.group(1))
+        key = pct_key if h.group(3) == "%" else pt_key
+        if key:
+            out.append((m.group(1), key, float(h.group(2)) / (100 if h.group(3) == "%" else 1), m.start(1), None, None))
     for m in PAIR_RX.finditer(s):
         if re.search(r"\]의 $", s[:m.start()]):
             continue  # "[병기]의 공격력 …": 소환물 등 다른 대상의 스탯
@@ -384,7 +404,8 @@ def scan_char(s, nxt=""):
             out.append((f"초기 {m.group(2)} → {m.group(1)}", dst, float(m.group(3)) / 100, m.start(),
                         None, dict(src=src, srcTown=True, cap=float(cap.group(1)) if cap else None)))
     # 주는 피해 증가: "주는 피해가", "파티 내 모든 캐릭터의 피해가", "…있을 경우 피해가 추가로", "이번 피해가 추가로"
-    for m in re.finditer(r"(?:주는|캐릭터의|경우|이번) 피해가 " + DUR + r"([\d.]+)% (?:추가로 )?(?:증가|상승)", s):
+    # "공격으로 주는 피해가 최대 50% 증가"(이드하리)는 최대치로, "주는 피해 및 그로기 수치가 6% 증가"는 피해 쪽만
+    for m in re.finditer(r"(?:주는|캐릭터의|경우|이번) 피해(?:가 " + DUR + r"(?:최대 )?| 및 [^,.\d]{0,15}?[이가] )([\d.]+)% (?:추가로 )?(?:증가|상승)", s):
         if inside(m.start()):
             continue
         out.append(("주는 피해", "dmg_", float(m.group(1)) / 100, m.start(), None, None))
@@ -392,6 +413,16 @@ def scan_char(s, nxt=""):
     for m in re.finditer(r"\[([^\]]+)\]/\[([^\]]+)\](?:으로|로) 주는 피해가 ([\d.]+)%/([\d.]+)% (?:증가|상승)", s):
         out.append((f"[{m.group(1)}] 피해", "dmg_", float(m.group(3)) / 100, m.start(3), None, None))
         out.append((f"[{m.group(2)}] 피해", "dmg_", float(m.group(4)) / 100, m.start(4), None, None))
+    # 속성 이상 피해 전용 증가(속성 이상 피해에만 따로 곱함, 옵티마이저 buff_): "주는 속성 이상 피해가 18%",
+    # "모든 속성 이상 피해, [혼돈] 피해가 16%"(혼돈 몫은 계산 칸 없음), "[강타] 피해가 15%"(그 속성 이상을 일으키는 속성의 에이전트만).
+    # "받는 … 피해"는 적 약화(아래 anomTaken_)라 뺀다
+    for m in re.finditer(r"(?:모든 )?속성 이상 피해(?:,? (?:및 )?\[혼돈\] 피해)?가 " + DUR + r"([\d.]+)% (?:추가로 )?(?:증가|상승)", s):
+        if "받는" not in s[max(0, m.start() - 8):m.start()] and not inside(m.start()):
+            out.append(("속성 이상 피해", "anomDmg_", float(m.group(1)) / 100, m.start(), None, None))
+    # "[침식] 피해 및 [침식] 상태가 결산된 [혼돈] 피해가 12%"처럼 '및'으로 이어진 꼴도(혼돈 몫은 계산 칸 없음)
+    for m in re.finditer(r"\[(" + "|".join(ANOM_ATTR) + r")\] 피해(?: 및 [^,.%]{0,30}?피해)?가 " + DUR + r"([\d.]+)% (?:추가로 )?(?:증가|상승)", s):
+        if "받는" not in s[max(0, m.start() - 8):m.start()]:
+            out.append((f"{m.group(1)} 피해", "anomDmg_", float(m.group(2)) / 100, m.start(), ANOM_ATTR[m.group(1)], None))
     # 관입 피해 증가: 명파 에이전트 전용 피해 보너스(auto_phase가 특성을 명파로 묶음)
     for m in re.finditer(r"(?:(물리|불|얼음|전기|에테르|바람)(?: 속성)? )?관입 피해(?:가 (?:추가로 )?([\d.]+)%| ([\d.]+)%) (?:증가|상승)", s):
         el = ELEM_ALL.get(m.group(1) or "")
@@ -402,6 +433,16 @@ def scan_char(s, nxt=""):
         if prev:
             p = max(prev, key=lambda x: x[3])
             out.append((p[0] + "(자신 추가)", p[1], float(m.group(1)) / 100, m.start(), p[4], None))
+    # "…피해가 20% 증가하며, 그로기 상태의 적 공격 시 해당 버프 효과가 추가로 22.5% 증가": 앞 효과와 같은 스탯이 조건부로 더.
+    # 같은 문장에 앞 효과가 없으면 앞 문장의 마지막 효과(카오스 메탈 "치명타 피해 20% 증가. … 해당 버프 효과가 추가로 5.5%")
+    for m in re.finditer(r"해당 버프 효과가 추가로 ([\d.]+)% 증가", s):
+        before = [x for x in out if x[3] < m.start() and not x[0].endswith("(추가)")]
+        src = max(before, key=lambda x: x[3]) if before else None
+        if not src and prev:
+            ph = [x for x in scan_char(prev) if not x[0].endswith("(추가)")]
+            src = ph[-1] if ph else None
+        if src and not src[5]:
+            out.append((src[0] + "(추가)", src[1], float(m.group(1)) / 100, m.start(), src[4], None))
     # "방어력을 15% 무시"와 "(타깃) 방어력의 20%를 무시" 두 어순 (별의 비석 "적의 방어력 20%를"은 set4_effects가 예리 전용으로 따로 읽음)
     for m in re.finditer(r"방어력(?:을 ([\d.]+)%|의 ([\d.]+)%를) 무시", s):
         if not inside(m.start()):
@@ -438,9 +479,9 @@ def _amount(s, nxt, pos, v, unit_pct, whole=""):
     """스택·비례 판정 → (값, 설명, 계산 불가 사유)"""
     clean_s = COOLDOWN.sub("", s)
     nxt_c = COOLDOWN.sub("", nxt)
-    st = STACK_RX.search(clean_s) or (STACK_RX.search(nxt_c) if re.match(r"\(?최대 중첩|\(?최대 \d+스택", nxt_c) else None)
+    st = STACK_RX.search(clean_s) or (STACK_RX.search(nxt_c) if re.match(NEXT_STACK, nxt_c) else None)
     per = PER_RX.search(clean_s) is not None
-    if st and (per or "스택" in clean_s or re.match(r"\(?최대 중첩|\(?최대 \d+스택", nxt_c)):
+    if st and (per or "스택" in clean_s or re.match(NEXT_STACK, nxt_c)):
         n = int(st.group(1) or st.group(2))
         # 스택 상한 문장에 최대 증가량이 직접 적혀 있으면 그 값을 우선
         return v * n, f"최대 {n}스택 기준", ""
@@ -471,7 +512,7 @@ def auto_phase(phases, names, force_cond=False):
         if re.search(r"축적|회복|에너지 획득|데시벨", s1) and not scan_char(s1):
             continue
         n1 = phases[0][i + 1] if i + 1 < len(phases[0]) else ""
-        hits = scan_char(s1, n1)
+        hits = scan_char(s1, n1, phases[0][i - 1] if i > 0 else "")
         for j, (name, key, _v, pos, attr, conv) in enumerate(hits):
             head = s1[:pos]
             if re.match(r"\(?최대", re.split(r"[,.]\s*", head)[-1] if head else ""):
@@ -480,7 +521,7 @@ def auto_phase(phases, names, force_cond=False):
             for p in phases:
                 s = p[i] if i < len(p) else ""
                 nxt = p[i + 1] if i + 1 < len(p) else ""
-                hh = scan_char(s, nxt)
+                hh = scan_char(s, nxt, p[i - 1] if i > 0 else "")
                 if j >= len(hh) or hh[j][1] != key:
                     vals = None
                     break
@@ -491,6 +532,13 @@ def auto_phase(phases, names, force_cond=False):
                     src_unit = float(re.search(r"([\d.]+) ?(%|pt)?(?:당|마다)", prev).group(1)) / (100 if pp[0][5]["src"].endswith("_") else 1)
                     v, note, w = hh[j][2] / src_unit, "", ""
                     convs.append(dict(pp[0][5], cap=float(c.group(1)) / 100))
+                elif (cm := re.match(r"최대 증가[:：] ?[\d.]+%, 또한 ", s)) and (pm := re.search(r"초과한 (" + SRC_ALT + r") ([\d.]+) ?(pt|%)?당", prev))                         and (cp := re.match(r"\(?최대 증가[:：] ?([\d.]+)%", nxt)):
+                    # 유즈하 "초과한 이상 장악력 1pt당 … 0.2% 증가. / 최대 증가: 20%, 또한 해당 캐릭터의 … 피해가 0.2% 증가. / 최대 증가: 20%"
+                    # → 이어진 효과도 같은 원천 1단위당 값, 다음 문장의 최대 증가를 상한으로
+                    th = re.search(re.escape(pm.group(1)) + r"[이가] ([\d.]+) ?(pt|%)?(?:을|를) 초과", prev)
+                    k = 100 if pm.group(3) == "%" else 1
+                    v, note, w = hh[j][2] / (float(pm.group(2)) / k), "", ""
+                    convs.append(dict(src=SRC_KEY[pm.group(1)], srcTown=False, thr=float(th.group(1)) / k if th else 0, cap=float(cp.group(1)) / 100))
                 elif hh[j][0].startswith("속성 이상 기본"):
                     v, note, w = hh[j][2], "", ""  # 기본 치명타 확률·피해는 고정값
                 elif hh[j][5]:
@@ -510,10 +558,26 @@ def auto_phase(phases, names, force_cond=False):
                 continue
             pieces = [x for x in re.split(r"[,.]\s*", head) if x.strip()]
             clause = pieces[-1] if pieces else ""
-            spec = None
+            spec = wspec = None
+            # 착용자 특성 조건("착용자가 [격파] 캐릭터일 때", "[방어] 캐릭터가 장착 시")은 wspec, 받는 대상 특성("파티 내 모든 [격파] 캐릭터의")은 spec
+            wm = re.search(r"착용자가 \[(" + "|".join(SPEC_KO) + r")\] (?:에이전트|캐릭터)일 때|\[(" + "|".join(SPEC_KO) + r")\] (?:에이전트|캐릭터)가 장착 시", s1[:pos])
+            if wm:
+                wspec = SPEC_KO[wm.group(1) or wm.group(2)]
             m = re.search(r"\[(" + "|".join(SPEC_KO) + r")\] (외 )?(?:에이전트|캐릭터)", clause or head[-30:])
-            if m:
+            if m and not (wm and wm.start() <= (len(s1[:pos]) - len(clause) if clause else 0) + m.start() < wm.end()):
                 spec = ("!" if m.group(2) else "") + SPEC_KO[m.group(1)]
+            # 착용자 속성 조건: "에테르 속성 착용자가 …", "얼음 속성의 착용자가 …", "착용자가 루멘 속성일 경우, …" → 착용자가 그 속성일 때만(wattr).
+            # attr 는 버프 스탯의 속성(받는 쪽 피해 속성)이라 따로 둔다: 파티 버프에서 착용자(파티원)와 받는 에이전트가 다르다
+            am = re.search(r"(" + "|".join(ELEM_ALL) + r") 속성(?:의)? 착용자|착용자가 (" + "|".join(ELEM_ALL) + r") 속성일 경우", s1[:pos])
+            wattr = ELEM_ALL[am.group(1) or am.group(2)] if am else None
+            # 적용 대상: None = 자신만, "all" = 파티 전체(자신 포함), "others" = 다른 파티원만. 적 약화는 누가 때려도 적용되므로 all
+            party = None
+            if name.endswith("(자신 추가)"):
+                party = None
+            elif OTHER_RX.search(clause or head[-25:]):
+                party = "others"
+            elif PARTY_ALL_RX.search(clause or head[-40:]) or name in FOE_NAMES:
+                party = "all"
             if OTHER_RX.search(clause or head[-25:]):
                 why = why or "다른 캐릭터에게만 적용"
             skill = HEAD_SKILL.search(s1[:pos + 3]) is not None or (SKILL_ONLY.search(head) is not None and re.fullmatch(subj, head) is None)
@@ -539,7 +603,9 @@ def auto_phase(phases, names, force_cond=False):
                 else:
                     # 괄호 없는 "후속 반격으로 주는", "강력한 종결의 일격으로 주는": 타격 이름으로 찾는다
                     m2 = re.search(r"((?:\S+ ){0,2}\S+?)(?:으로|로) 주는", s1[:pos + 3])
-                    if m2 and not mm:
+                    if m2 and not mm and m2.group(1).split()[-1] == "공격":
+                        skill = False  # "공격으로 주는 피해"(이드하리)는 모든 공격
+                    elif m2 and not mm:
                         refs = [m2.group(1)]
                         phrase = True
                     else:
@@ -558,7 +624,14 @@ def auto_phase(phases, names, force_cond=False):
                 skill, refs, soft, phrase = True, [per_skill.group(1)], False, False
             if name == "관입 피해" and spec is None:
                 spec = "rupture"
-            uncond = not force_cond and re.fullmatch(subj, s1[:hits[0][3]]) is not None
+            # "해당 버프 효과가 추가로": 가리키는 앞 효과의 기술 범위·특성을 그대로 따르고, 늘 조건부
+            added = name.endswith("(추가)")
+            if added:
+                base = next((o for o in reversed(out) if o["stat"] == key and o["label"] == name[:-len("(추가)")]), None)
+                if base:
+                    skill, refs, soft, phrase, spec = base["skill"], base["refs"], base["soft"], base["phrase"], base["spec"]
+                    party, wattr, wspec = base["party"], base["wattr"], base["wspec"]
+            uncond = not added and not force_cond and re.fullmatch(subj, s1[:hits[0][3]]) is not None
             cond = []
             if force_cond:
                 cond.append("추가 능력(파티 조건)")
@@ -578,7 +651,7 @@ def auto_phase(phases, names, force_cond=False):
                 vals = [hits[j][2]] * len(vals)
                 cond = [c for c in cond if c != "최대치 기준"]
             out.append(dict(stat=key, label=name, vals=vals, on=not why, lvl=lvl, skill=skill, refs=refs, soft=soft, phrase=phrase, why=why, cond=" · ".join(cond), attr=attr, spec=spec,
-                            conv=conv, convs=convs or None, entry=False, text=s1, texts=texts))
+                            wattr=wattr, wspec=wspec, party=party, conv=conv, convs=convs or None, entry=False, text=s1, texts=texts))
     return out
 
 
@@ -588,23 +661,27 @@ ALIASES = {"Sunbringer": ["엘드레다", "린드베른", "드라케나"]}
 
 def auto_effects(key, ko_detail, manual, warn):
     names = [n for n in {ko_detail.get("name", ""), (ko_detail.get("name", "") or "").replace("「", "").replace("」", "")} if n] + ALIASES.get(key, [])
-    # 손으로 적은 규칙과 겹침 확인용: 출처('core'·'M4' 등) → 대상 스탯
+    # 손으로 적은 규칙과 겹침 확인용: 출처('core'·'M4' 등) → (대상 스탯, 전환/고정).
+    # 같은 스탯이라도 종류가 다르면 다른 효과다(반악: 규칙 "HP → 관입력" 과 원문 "관입력이 150pt 증가")
     man = {}
+    kind = lambda e: "conv" if "src" in e or "ratio" in e else "add"
     for rid, chars, _n, _st, _on, _c, _note, where, _rx, _b in CHAR_RULES:
         if key in chars:
             r = next((x for x in manual if x["id"] == rid), None)
             if r:
-                man.setdefault(where, set()).update(e["dst"] for lv in r["fx"] for e in lv)
+                man.setdefault(where, set()).update((e["dst"], kind(e)) for lv in r["fx"] for e in lv)
     for nid, base, mind, *_ in MIND_SCALE:
         if any(x["id"] == nid for x in manual):
-            man.setdefault(f"M{mind}", set()).add("crit_")
+            man.setdefault(f"M{mind}", set()).update({("crit_", "conv"), ("crit_", "add")})
     rules = []
 
     def add(rid, where, name_txt, vals_by, on, cond, x, **kw):
-        if x["stat"] in man.get(where, set()):
+        # 규칙과 같은 스탯이면: 종류(전환/고정)가 같거나, 원문이 비례 문장("…당·…마다")이거나 계산 불가면 규칙과 같은 효과로 보고 뺀다
+        ms = man.get(where, set())
+        if any(st == x["stat"] for st, _ in ms) and ((x["stat"], "conv" if x["convs"] else "add") in ms or PER_RX.search(x["text"]) or x["why"]):
             return
         rules.append(dict(id=rid, name=name_txt, stage="combat", on=on, cond=cond, why=x["why"], note="", auto=True, stat=x["stat"], attr=x["attr"],
-                          spec=x["spec"], convs=x["convs"], lvl=x["lvl"], skill=x["skill"], refs=x["refs"], soft=x["soft"], phrase=x["phrase"], text=x["text"], **vals_by, **kw))
+                          wattr=x["wattr"], wspec=x["wspec"], party=x["party"], spec=x["spec"], convs=x["convs"], lvl=x["lvl"], skill=x["skill"], refs=x["refs"], soft=x["soft"], phrase=x["phrase"], text=x["text"], **vals_by, **kw))
 
     levels = passive_levels(ko_detail)
     for j, pname in enumerate(levels[0]["name"]):
@@ -662,7 +739,7 @@ def coverage(sents_by_tag):
         ratio_ctx = PER_RX.search(whole) or re.search(r"스택|레벨당", whole) or any(h[5] for x in sents for h in scan_char(x))
         for i, s in enumerate(sents):
             nxt = sents[i + 1] if i + 1 < len(sents) else ""
-            hits = scan_char(s, nxt)
+            hits = scan_char(s, nxt, sents[i - 1] if i > 0 else "")
             nums = list(NUM_EFF.finditer(s))
             # 효과 하나가 자기 뒤의 첫 수치를 차지한다
             taken = set()
