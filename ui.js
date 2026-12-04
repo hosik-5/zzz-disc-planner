@@ -843,18 +843,32 @@ function set4Short(x) {
   const pct = (v) => +(v * 100).toFixed(1) + '%';
   return g.steps ? `${lbl} +${g.steps.map(s => pct(s[1])).join('/')} (초기 ${g.src === 'def' ? '방어력' : g.src === 'atk' ? '공격력' : 'HP'} ${g.steps.map(s => s[0]).join('/')}↑)` : `${lbl} +${pct(g.val)}`;
 }
+// 세트·엔진 비교 위 공통: 정확도 안내 + (지원·방어) 파티 딜러 고르기
+const CMP_WARN = `<div class="cmpwarn">계산 결과는 부정확할 수 있으므로 가능하면 이잘키 등 다른 정보를 함께 참고하세요.</div>`;
+function partyHead() {
+  if (!isPartySpec(charInfo())) return '';
+  const l = partyDealers(), cur = partyDealer();
+  if (!l.length) return `<div class="est">파티 기여를 계산할 딜러(지원·방어가 아닌 보유 에이전트)가 없습니다.</div>`;
+  return `<div class="partyrow"><label>파티 딜러 <select class="partyDps">${l.map(k => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(G.chars[k].ko)} Lv${S.chars[k].level || 60}</option>`).join('')}</select></label>
+    <span class="xs muted">파티 기여 = 엔진·4세트의 파티 버프가 이 딜러의 지금 장착 기준 피해(배율 100%)를 올리는 비율. 파티 기여 큰 순으로 정렬</span></div>`;
+}
+function bindPartyHead(el, redraw) {
+  const s = el.querySelector('.partyDps'); if (s) s.onchange = () => { settings().partyDps = s.value; saveSettings(); redraw(); };
+}
+const pgText = (pg) => pg == null ? '' : `<span class="pg ${pg > 1e-9 ? 'up' : ''}" title="파티 딜러 피해(배율 100%) 변화">파티 +${(pg * 100).toFixed(1)}%</span>`;
 function renderSetCmp() {
   const el = $('#setCmp'); if (!el) return;
   const st = settings(), C = S.setCmp;
   const head = `<div class="est">4세트를 하나씩 고정하고(2세트는 자유) 지금 목표·디스크 범위로 ${esc(objName(st.obj))}${objStage(st.obj) ? '(' + objStage(st.obj) + ')' : ''}이 가장 높은 조합을 찾습니다. 행을 누르면 가운데에 적용됩니다.</div>`;
-  if (!C) { el.innerHTML = head + `<div class="empty small">아래 <b>세트 비교</b>를 누르세요.</div>`; return; }
+  const party = isPartySpec(charInfo());
+  if (!C) { el.innerHTML = CMP_WARN + partyHead() + head + `<div class="empty small">아래 <b>세트 비교</b>를 누르세요.</div>`; bindPartyHead(el, renderSetCmp); return; }
   const bf = baseFor();
-  const rows = C.rows.map(r => { const x = statsOfDiscs(r.ids, bf); return { ...r, x, sc: scoreOf(x.f, st.obj, x.B) }; })
-    .sort((a, b) => (a.near - b.near) || (b.sc - a.sc));
+  const rows = C.rows.map(r => { const x = statsOfDiscs(r.ids, bf); return { ...r, x, sc: scoreOf(x.f, st.obj, x.B), pg: party ? partyGain(partyItemsSet4(r.set4)) : null }; })
+    .sort((a, b) => (a.near - b.near) || ((b.pg || 0) - (a.pg || 0)) || (b.sc - a.sc));
   const top = rows.find(r => !r.near)?.sc || rows[0]?.sc || 0;
   const curSc = scoreOf(statsOfDiscs(S.equipped, bf).f, st.obj, bf.B);
   const stale = C.key !== resultKey();
-  el.innerHTML = head + (stale ? `<div class="stale">조건·효과가 비교할 때와 달라졌습니다. <b>세트 비교</b>를 다시 누르세요.</div>` : '') +
+  el.innerHTML = CMP_WARN + partyHead() + head + (stale ? `<div class="stale">조건·효과가 비교할 때와 달라졌습니다. <b>세트 비교</b>를 다시 누르세요.</div>` : '') +
     `<div class="muted xs cmpnote">지금 장착 ${esc(fmtScore(st.obj, curSc).replace(/<[^>]+>/g, ''))}</div>` +
     rows.map((r, i) => {
       const fold = i === 3 ? `<details class="cmpmore" ${UI.cmpOpen ? 'open' : ''}><summary>나머지 ${rows.length - 3}개 세트 보기</summary>` : '';
@@ -867,16 +881,17 @@ function renderSetCmp() {
         <span class="rank">${i + 1}</span>${setPic(r.set4, 'set')}
         <div class="cm"><div class="cn">${esc(setName(r.set4))} <span class="cnt">4</span>${two.map(k => ` + ${esc(setName(k))} <span class="cnt">2</span>`).join('')}</div>
           <div class="chips4">${chips}</div></div>
-        <div class="cs"><b>${fmtScore(st.obj, r.sc)}</b>${i === 0 ? '<span class="muted xs">최고</span>' : d}${r.near ? '<span class="ng xs">목표 미달</span>' : ''}</div></div>`.replace(/^/, fold);
+        <div class="cs">${pgText(r.pg)}<b>${fmtScore(st.obj, r.sc)}</b>${i === 0 && !party ? '<span class="muted xs">최고</span>' : d}${r.near ? '<span class="ng xs">목표 미달</span>' : ''}</div></div>`.replace(/^/, fold);
     }).join('') + (rows.length > 3 ? '</details>' : '') + (S.running ? '' : C.rows.length < C.total ? `<div class="muted xs">${C.total - C.rows.length}개 세트는 조건에 맞는 조합이 없었습니다.</div>` : '');
   el.querySelectorAll('.fx4[data-fx]').forEach(b => b.onclick = (e) => { e.stopPropagation(); const x = set4List(b.dataset.fx.split(':')[1]).find(y => y.id === b.dataset.fx); st.fx[b.dataset.fx] = !x.on; saveSettings(); renderBuild(); renderSetCmp(); });
+  bindPartyHead(el, renderSetCmp);
   const more = el.querySelector('.cmpmore'); if (more) more.ontoggle = () => { UI.cmpOpen = more.open; };
   el.querySelectorAll('.cmprow').forEach(row => row.onclick = () => { S.plan = C.rows[+row.dataset.i].ids.slice(); S.selRes = -1; renderBuild(); renderResults(); });
 }
 // 엔진 비교 표: 지금 디스크 그대로(바로 계산) / 디스크 다시 맞춤(엔진 비교 실행 후). 기준은 지금 엔진 + 지금 디스크
 function engFxText(e) {
   const g = G.wengines[e.key], ph = Math.max(1, Math.min(5, e.phase || 1));
-  return (g.fx || []).filter(x => x.on).map(x => { const v = x.vals[ph - 1]; return `${ELEM_DMG.has(x.stat) ? mainLabel(x.stat) : fxLabel(x.stat)} +${x.stat.endsWith('_') ? +(v * 100).toFixed(1) + '%' : v}`; }).join(' · ');
+  return (g.fx || []).filter(x => x.on && !autoDst(x, charInfo()).why).map(x => { const v = x.vals[ph - 1]; return `${ELEM_DMG.has(x.stat) ? mainLabel(x.stat) : x.stat === 'dmg_' ? '모든 피해' : fxLabel(x.stat)} +${x.stat.endsWith('_') ? +(v * 100).toFixed(1) + '%' : v}`; }).join(' · ');
 }
 function renderEngCmp() {
   const el = $('#engCmp'); if (!el) return;
@@ -885,15 +900,15 @@ function renderEngCmp() {
   const scoreWith = (e, ids) => withEngine(e, () => { const x = statsOfDiscs(ids); return scoreOf(x.f, obj, x.B); });
   const engs = engineCandidates(UI.engVirtual);
   if (S.engine && !engs.some(e => sameEngine(e, S.engine))) engs.unshift({ ...S.engine });
-  const base = scoreWith(S.engine, S.plan);
+  const base = scoreWith(S.engine, S.plan), party = isPartySpec(charInfo());
   const rows = engs.map(e => {
     const r = C?.rows.find(y => sameEngine(y.e, e));
-    return { e, now: scoreWith(e, S.plan), opt: r?.ids ? scoreWith(e, r.ids) : null, ids: r?.ids || null, near: r?.near };
-  }).sort((a, b) => ((b.opt ?? b.now) - (a.opt ?? a.now)));
+    return { e, now: scoreWith(e, S.plan), opt: r?.ids ? scoreWith(e, r.ids) : null, ids: r?.ids || null, near: r?.near, pg: party ? partyGain(partyItemsEngine(e)) : null };
+  }).sort((a, b) => ((b.pg || 0) - (a.pg || 0)) || ((b.opt ?? b.now) - (a.opt ?? a.now)));
   const stale = C && C.key !== resultKey();
   const set4 = st.set4 || (() => { const c = statsOfDiscs(S.plan).cnt; return Object.keys(c).find(k => c[k] >= 4) || ''; })();
   const cell = (v) => v == null ? '<span class="muted xs">—</span>' : `<b>${fmtScore(obj, v)}</b>${scDelta(obj, v, base) || '<span class="muted xs">±0</span>'}`;
-  el.innerHTML = `<div class="est">기준 ±0 = 지금 엔진·디스크${set4 ? ` · 다시 맞춤은 4세트 ${esc(setName(set4))} 고정` : ''}</div>
+  el.innerHTML = CMP_WARN + partyHead() + `<div class="est">기준 ±0 = 지금 엔진·디스크${set4 ? ` · 다시 맞춤은 4세트 ${esc(setName(set4))} 고정` : ''}</div>
     <div class="row2"><label class="switch"><input type="checkbox" id="inEngMaxLv" ${UI.engMaxLv ? 'checked' : ''}><span></span>보유 엔진도 Lv60·돌파 5로 가정</label>
     <label class="switch"><input type="checkbox" id="inEngVirtual" ${UI.engVirtual ? 'checked' : ''}><span></span>미보유 엔진도 (Lv60·돌파 5·재련 1)</label></div>
     ${stale ? `<div class="stale">조건·효과가 비교할 때와 달라졌습니다. <b>엔진 비교</b>를 다시 누르세요.</div>` : ''}
@@ -903,12 +918,13 @@ function renderEngCmp() {
       const fold = i === 3 ? `<details class="cmpmore" ${UI.engOpen ? 'open' : ''}><summary>나머지 ${rows.length - 3}개 엔진 보기</summary>` : '';
       return fold + `<div class="engrow ${i === 0 ? 'best' : ''} ${cur ? 'cur' : ''}" data-i="${engs.indexOf(r.e)}">
         <span class="rank">${i + 1}</span>${engPic(r.e.key, 'eng sm')}
-        <div class="cm"><div class="cn">${esc(g.ko)} ${cur ? '<span class="pill">지금</span>' : ''}${r.e.virtual ? '<span class="warn xs">미보유</span>' : r.e.assumed ? '<span class="warn xs">레벨 가정</span>' : ''}</div>
+        <div class="cm"><div class="cn">${esc(g.ko)} ${cur ? '<span class="pill">지금</span>' : ''}${pgText(r.pg)}${r.e.virtual ? '<span class="warn xs">미보유</span>' : r.e.assumed ? '<span class="warn xs">레벨 가정</span>' : ''}</div>
           <div class="xs muted ef" title="${esc(engFxText(r.e))}">${g.rarity} · Lv${r.e.level} · 재련 ${r.e.phase}${engFxText(r.e) ? ' · ' + esc(engFxText(r.e)) : ''}</div>
           <div class="ecs"><span><em>지금 디스크</em>${cell(r.now)}</span><span><em>다시 맞춤</em>${cell(r.opt)}${r.near ? '<span class="ng xs">목표 미달</span>' : ''}</span></div></div></div>`;
     }).join('') + (rows.length > 3 ? '</details>' : '');
   $('#inEngVirtual').onchange = (e) => { UI.engVirtual = e.target.checked; renderEngCmp(); };
   $('#inEngMaxLv').onchange = (e) => { UI.engMaxLv = e.target.checked; renderEngCmp(); };
+  bindPartyHead(el, renderEngCmp);
   const more = el.querySelector('.cmpmore'); if (more) more.ontoggle = () => { UI.engOpen = more.open; };
   el.querySelectorAll('.engrow[data-i]').forEach(row => row.onclick = () => {
     const e = engs[+row.dataset.i], r = rows.find(y => y.e === e);

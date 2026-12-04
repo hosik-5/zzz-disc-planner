@@ -540,7 +540,7 @@ function settings() {
     try { st = JSON.parse(localStorage.getItem(LS_SET + S.charKey) || 'null'); } catch (e) { /* 무시 */ }
     const ci = charInfo();
     S._set = Object.assign({
-      char: S.charKey, targets: {}, obj: ci?.specialty === 'anomaly' ? 'anom' : ci?.specialty === 'stun' ? 'impact' : ci?.specialty === 'armorer' ? 'sharp' : 'dps',
+      char: S.charKey, targets: {}, obj: ci?.specialty === 'anomaly' ? 'anom' : ci?.specialty === 'stun' ? 'impact' : ci?.specialty === 'armorer' ? 'sharp' : isPartySpec(ci) ? 'roll' : 'dps',
       set4: '', set2: '', mains: { 4: [], 5: [], 6: [] }, others: false, maxOnly: false, noTrash: true, buffs: {}, topK: 30,
       stage: 'town', fx: {}, enemyDef: 953, grades: {},
     }, st || {}, { char: S.charKey });
@@ -1028,6 +1028,59 @@ function engineCandidates(withVirtual) {
     : { key: o.key, level: o.level, mod: o.mod, phase: o.phase, virtual: false });
   if (withVirtual) for (const o of virtual) if (G.wengines[o.key].type === ci.specialty && G.wengines[o.key].rarity !== 'B') list.push({ key: o.key, level: 60, mod: 5, phase: 1, virtual: true });
   return list;
+}
+/* ---------- 파티 기여 (지원·방어): 엔진·4세트의 파티 버프가 메인 딜러 피해(배율 100%)를 몇 % 올리는지 ----------
+ * 파티 버프 = 원문에 "파티 내 (다른) 모든 캐릭터/아군 유닛/에이전트"가 있는 효과. 발동 조건(특성·속성·착용자 전용 상태)은 착용자(지금 에이전트) 기준,
+ * 받는 쪽은 딜러의 지금 장착(디스크·엔진·성장 값·전투 버프)으로 계산한다. 기술 한정·스탯 비례·계단 효과는 넣지 않는다.
+ * 같은 버프를 딜러가 이미 받고 있어도(같은 세트 등) 겹치지 않는 게임 규칙은 반영하지 않는다. */
+const PARTY_RE = /파티 내 (?:다른 )?모든 (?:캐릭터|아군 유닛|에이전트)/;
+function isPartySpec(ci) { return ci?.specialty === 'support' || ci?.specialty === 'defense'; }
+function partyOk(x, ci) { return x.on && PARTY_RE.test(x.text) && !x.skill && !x.convs && !x.steps && !x.sharpOnly && !autoDst(x, ci).why; }
+function partyItemsEngine(e) {
+  const g = e && G.wengines[e.key], ci = charInfo(); if (!g || g.type !== ci.specialty) return [];
+  const ph = Math.max(1, Math.min(5, e.phase || 1));
+  return (g.fx || []).filter(x => partyOk(x, ci)).map(x => ({ x, val: x.vals[ph - 1] }));
+}
+function partyItemsSet4(k) { const ci = charInfo(); return (G.discs[k]?.fx4 || []).filter(x => partyOk(x, ci)).map(x => ({ x, val: x.val })); }
+// 파티 딜러 후보: 보유 에이전트 중 지원·방어가 아닌 에이전트, 레벨 높은 순
+function partyDealers() {
+  return Object.keys(S.chars).filter(k => k !== S.charKey && G.chars[k] && !isPartySpec(G.chars[k]))
+    .sort((a, b) => (S.chars[b].level || 0) - (S.chars[a].level || 0));
+}
+function partyDealer() { const st = settings(), l = partyDealers(); return l.includes(st.partyDps) ? st.partyDps : l[0] || ''; }
+// 다른 에이전트의 지금 장착 상태로 잠깐 바꿔 fn 실행 (화면은 그리지 않음)
+function withAgent(key, fn) {
+  const keep = { charKey: S.charKey, _set: S._set, plan: S.plan, equipped: S.equipped, engine: S.engine, g: curGrowth() };
+  try {
+    S.charKey = key; S._set = null; setGrowth(baseGrowth());
+    const eq = [null, null, null, null, null, null];
+    for (const d of S.discs) if (d.location === key) eq[+d.slotKey - 1] = d.idx;
+    S.equipped = eq; S.plan = eq.slice();
+    const st = settings(), w = S.weng.find(x => x.location === key);
+    S.engine = st.engine && G.wengines[st.engine.key] && (st.engine.virtual || S.weng.some(x => x.key === st.engine.key)) ? st.engine
+      : w ? { key: w.key, level: w.level, mod: w.modification, phase: w.phase } : null;
+    return fn();
+  } finally {
+    S.charKey = keep.charKey; S._set = keep._set; S.plan = keep.plan; S.equipped = keep.equipped; S.engine = keep.engine; setGrowth(keep.g);
+  }
+}
+// items 의 파티 버프를 딜러가 받았을 때 피해 지수 변화 비율 (0.1 = +10%). 딜러가 없으면 null
+function partyGain(items, dealer = partyDealer()) {
+  if (!dealer) return null;
+  if (!items.length) return 0;
+  return withAgent(dealer, () => {
+    const ci = charInfo(), so = settings().obj;
+    const obj = ['dps', 'anom', 'sharp'].includes(so) ? so : ci.specialty === 'anomaly' ? 'anom' : ci.specialty === 'armorer' ? 'sharp' : 'dps';
+    const { B, fixed } = baseFor('combat');
+    const { v, cnt } = vecOfDiscs(S.plan, fixed), f4 = four(cnt);
+    const s0 = scoreOf(calcFinal(v, B, f4), obj, B);
+    const add = items.flatMap(({ x, val }) => {
+      const dst = x.stat === 'dmg_' ? 'elem_' : ELEM_DMG.has(x.stat) ? (x.stat === ci.attribute + '_dmg_' ? 'elem_' : null) : x.stat;
+      return autoFx(x, dst, val, null);
+    });
+    B.combat = [...add, ...B.combat];
+    return s0 > 0 ? scoreOf(calcFinal(v, B, f4), obj, B) / s0 - 1 : 0;
+  });
 }
 function sameEngine(a, b) { return !!a && !!b && a.key === b.key && a.level === b.level && a.mod === b.mod && a.phase === b.phase && !!a.virtual === !!b.virtual && !!a.assumed === !!b.assumed; }
 async function compareEngines() {
