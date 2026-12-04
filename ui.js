@@ -606,13 +606,13 @@ function openSetPicker() {
 }
 
 /* ---------- 디스크 목록: 분해해도 되는 디스크 찾기 ----------
- * 상위호환: 같은 세트·칸·주 스탯에서, 이 디스크의 부옵(유효 옵션 기준이면 유효·보조 부옵)을 모두 같거나 높은 수치로 가진 디스크가 있다.
+ * 상위호환: 같은 세트·칸·주 스탯에서, 이 디스크의 부옵(부옵을 고르면 고른 부옵만)을 모두 같거나 높은 수치로 가진 디스크가 있다.
  *   강화가 덜 된 디스크는 남은 강화가 전부 그 부옵에 붙는다고 보고 비교한다(그래도 지면 확실히 하위). 부옵 3개인 강화 전 디스크는 판정하지 않는다.
- * 같은 구성: 같은 세트·칸·주 스탯에 부옵 종류까지 같은 디스크가 여럿.
+ * 중복: 같은 세트·칸·주 스탯에 부옵 종류(부옵을 고르면 고른 부옵 중 가진 것)까지 같은 디스크가 여럿.
  */
 const RAR_RANK = { S: 3, A: 2, B: 1 };
-function discDominance(by) {
-  const g = by === 'agent' && charInfo() ? grades() : null;
+function discDominance(pick = []) {
+  const sel = pick.length ? new Set(pick) : null;
   const groups = {};
   for (const d of S.discs) (groups[`${d.setKey}|${d.slotKey}|${d.mainStatKey}`] ||= []).push(d);
   const dom = new Map(), same = new Map();
@@ -621,7 +621,7 @@ function discDominance(by) {
   const rem = (d) => Math.floor(DISC_MAX_LV[d.rarity || 'S'] / 3) - Math.floor(d.level / 3);
   const beats = (b, a) => { // b 가 a 의 확실한 상위호환인가
     if ((RAR_RANK[b.rarity || 'S'] || 0) < (RAR_RANK[a.rarity || 'S'] || 0) || a.substats.length < 4) return false;
-    const keys = a.substats.map(s => s.key).filter(k => !g || g[k]);
+    const keys = a.substats.map(s => s.key).filter(k => !sel || sel.has(k));
     const ra = rem(a); let gt = false;
     for (const k of keys) {
       const vb = up(b, k) * base(b, k), va = (up(a, k) + ra) * base(a, k);
@@ -637,8 +637,9 @@ function discDominance(by) {
     for (const a of arr) {
       const ws = arr.filter(b => b !== a && beats(b, a));
       if (ws.length) dom.set(a.idx, ws);
-      const sig = a.substats.map(s => s.key).sort().join();
-      const sm = arr.filter(b => b !== a && b.substats.map(s => s.key).sort().join() === sig);
+      const sigOf = (d) => d.substats.map(s => s.key).filter(k => !sel || sel.has(k)).sort().join();
+      const sig = sigOf(a);
+      const sm = arr.filter(b => b !== a && sigOf(b) === sig);
       if (sm.length) same.set(a.idx, sm);
     }
   }
@@ -647,10 +648,9 @@ function discDominance(by) {
 function openDiscList() {
   if (!S.raw) return;
   const ci = charInfo();
-  const f = UI.dl || (UI.dl = { slot: 0, set: '', mode: 'dom', by: 'all', noEq: false, noLock: false, open: -1 });
-  if (f.by === 'agent' && !ci) f.by = 'all';
+  const f = UI.dl || (UI.dl = { slot: 0, set: '', mode: 'all', subs: [], noEq: false, noLock: false, open: -1 });
   const draw = () => {
-    const { dom, same } = discDominance(f.by);
+    const { dom, same } = discDominance(f.subs);
     const g = ci ? grades() : {};
     const pool = S.discs.filter(d => (!f.slot || +d.slotKey === f.slot) && (!f.set || d.setKey === f.set));
     const list = pool.filter(d => (f.mode === 'all' || (f.mode === 'dom' ? dom.has(d.idx) : same.has(d.idx)))
@@ -658,10 +658,10 @@ function openDiscList() {
       .sort((a, b) => setName(a.setKey).localeCompare(setName(b.setKey), 'ko') || a.slotKey - b.slotKey || a.mainStatKey.localeCompare(b.mainStatKey) || rollKey(b, g) - rollKey(a, g));
     const sets = [...new Set(S.discs.map(d => d.setKey))].sort((a, b) => setName(a).localeCompare(setName(b), 'ko'));
     const row = (d, sub) => {
-      const subs = d.substats.map(s => { const p = subParts(s, d.rarity); return `<span class="g${g[s.key] || 0}">${p.label}${pips(s.upgrades)} <b>${p.val}</b></span>`; }).join('');
+      const subs = d.substats.map(s => { const p = subParts(s, d.rarity); return `<span class="g${f.subs.length ? (f.subs.includes(s.key) ? 2 : 0) : g[s.key] || 0}">${p.label}${pips(s.upgrades)} <b>${p.val}</b></span>`; }).join('');
       const r = ci ? discRoll(d, g) : null;
       const n = dom.get(d.idx)?.length || 0, m = same.get(d.idx)?.length || 0;
-      const tag = sub ? `<span class="dl-tag ${sub === 'dom' ? 'good' : ''}">${sub === 'dom' ? '상위' : '같은 구성'}</span>` : n ? `<span class="dl-tag bad">상위호환 ${n}</span>` : m ? `<span class="dl-tag">같은 구성 ${m}</span>` : '';
+      const tag = sub ? `<span class="dl-tag ${sub === 'dom' ? 'good' : ''}">${sub === 'dom' ? '상위' : '중복'}</span>` : n ? `<span class="dl-tag bad">상위호환 ${n}</span>` : m ? `<span class="dl-tag">중복 ${m}</span>` : '';
       return `<div class="prow dl ${sub ? 'sub' : ''} ${f.open === d.idx && !sub ? 'cur' : ''}" ${sub ? '' : `data-id="${d.idx}" role="button"`} style="--sc:${setColor(d.setKey)}">
         ${setPic(d.setKey, 'set sm')}
         <div class="pm"><div class="dset">${esc(setName(d.setKey))} <span class="muted xs">${d.slotKey}번</span></div><div><b>${mainLabel(d.mainStatKey)}</b> <span class="muted xs">${d.rarity || 'S'} · Lv${d.level}${d.lock ? ' · 🔒' : ''}${d.trash ? ' · 버림' : ''}</span></div></div>
@@ -676,9 +676,9 @@ function openDiscList() {
         <div class="seticons"><button class="si ${!f.set ? 'on' : ''}" data-set="">전체</button>${sets.map(k => `<button class="si ${f.set === k ? 'on' : ''}" data-set="${k}" title="${esc(setName(k))}">${setPic(k, 'set sm')}</button>`).join('')}</div>
         <div class="row2">
           <div class="seg" id="dlSlot">${[0, 1, 2, 3, 4, 5, 6].map(i => `<button data-v="${i}" class="${f.slot === i ? 'on' : ''}">${i || '모든 칸'}</button>`).join('')}</div>
-          <div class="seg" id="dlMode"><button data-v="dom" class="${f.mode === 'dom' ? 'on' : ''}">상위호환 있음</button><button data-v="same" class="${f.mode === 'same' ? 'on' : ''}">같은 구성</button><button data-v="all" class="${f.mode === 'all' ? 'on' : ''}">전체</button></div>
-          <div class="seg" id="dlBy" title="상위호환을 어떤 부옵으로 비교할지"><button data-v="all" class="${f.by === 'all' ? 'on' : ''}">모든 부옵</button>${ci ? `<button data-v="agent" class="${f.by === 'agent' ? 'on' : ''}">${esc(charName(S.charKey))} 유효 옵션</button>` : ''}</div>
+          <div class="seg" id="dlMode">${[['all', '전체'], ['same', '중복'], ['dom', '상위호환']].map(([v, t]) => `<button data-v="${v}" class="${f.mode === v ? 'on' : ''}">${t}</button>`).join('')}</div>
         </div>
+        <div class="chips" id="dlSubs" title="고른 부옵만 비교 (안 고르면 모든 부옵)">${SUB_KEYS.map(k => `<button class="c ${f.subs.includes(k) ? 'on' : ''}" data-k="${k}">${subParts({ key: k, upgrades: 1 }, 'S').label}</button>`).join('')}${f.subs.length ? '<button class="c x" id="dlSubClr">✕ 모든 부옵</button>' : ''}</div>
         <div class="row2">
           <label class="switch"><input type="checkbox" id="dlNoEq" ${f.noEq ? 'checked' : ''}><span></span>장착 중 제외</label>
           <label class="switch"><input type="checkbox" id="dlNoLock" ${f.noLock ? 'checked' : ''}><span></span>잠금 제외</label>
@@ -694,7 +694,8 @@ function openDiscList() {
     m.querySelectorAll('[data-set]').forEach(b => b.onclick = () => { f.set = b.dataset.set; draw(); });
     m.querySelectorAll('#dlSlot button').forEach(b => b.onclick = () => { f.slot = +b.dataset.v; draw(); });
     m.querySelectorAll('#dlMode button').forEach(b => b.onclick = () => { f.mode = b.dataset.v; draw(); });
-    m.querySelectorAll('#dlBy button').forEach(b => b.onclick = () => { f.by = b.dataset.v; draw(); });
+    m.querySelectorAll('#dlSubs [data-k]').forEach(b => b.onclick = () => { const k = b.dataset.k; f.subs = f.subs.includes(k) ? f.subs.filter(x => x !== k) : [...f.subs, k]; draw(); });
+    const sc = $('#dlSubClr'); if (sc) sc.onclick = () => { f.subs = []; draw(); };
     $('#dlNoEq').onchange = (e) => { f.noEq = e.target.checked; draw(); };
     $('#dlNoLock').onchange = (e) => { f.noLock = e.target.checked; draw(); };
     m.querySelectorAll('.prow.dl[data-id]').forEach(r => r.onclick = () => { f.open = f.open === +r.dataset.id ? -1 : +r.dataset.id; draw(); });
