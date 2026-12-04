@@ -138,10 +138,8 @@ function renderStatus(unknown) {
   if (unknown) S.unknown = unknown; else unknown = S.unknown || [];
   const d = S.raw, nEq = equipChangeCount();
   $('#dataStatus').innerHTML = `<span class="pill">에이전트 <b>${d.characters.length}</b></span><span class="pill">엔진 <b>${S.weng.length}</b></span>` +
-    `<button class="pill pbtn" id="btnDiscs" title="디스크 목록 · 분해 판단">디스크 <b>${S.discs.length}</b></button>` +
     (unknown.length ? `<span class="pill bad" title="${esc(unknown.join(', '))}">수치 없는 항목 ${unknown.length}</span>` : '') +
     (nEq ? `<button class="pill eqp" id="btnEqReset" title="사이트에서 바꾼 장착을 버리고 불러온 JSON 그대로 되돌립니다">장착 변경 ${nEq}개 · 되돌리기</button>` : '');
-  $('#btnDiscs').onclick = openDiscList;
   const b = $('#btnEqReset'); if (b) b.onclick = () => { if (confirm('사이트에서 바꾼 장착을 모두 버리고 불러온 JSON 그대로 되돌릴까요?')) resetEquip(); };
 }
 function renderAgentButton() { /* 에이전트는 프로필 사진(#heroPick)으로 바꾼다 */ }
@@ -209,7 +207,7 @@ function selectAgent(key) {
 }
 
 /* ---------- 가운데: 빌드 ---------- */
-function render() { renderBuild(); renderSearch(); }
+function render() { if (UI.view === 'discs') { renderDiscView(); return; } renderBuild(); renderSearch(); }
 
 function landing() {
   return `<div class="landing">
@@ -414,7 +412,7 @@ function discCard(i, id, rel, changed) {
 function vecKeyName(k) { const i = vecKey(k, charInfo().attribute); return i >= 0 ? KEYS[i] : ''; }
 
 /* ---------- 모달 ---------- */
-function openModal(title, wide) { UI.dlRedraw = null; $('#modalTitle').textContent = title; $('#modal').classList.remove('hidden'); $('#modal .modal-box').classList.toggle('wide', !!wide); }
+function openModal(title, wide) { $('#modalTitle').textContent = title; $('#modal').classList.remove('hidden'); $('#modal .modal-box').classList.toggle('wide', !!wide); }
 // 바뀐 곳으로 옮겨 테두리를 잠시 빛나게 한다(이잘키 넣기 버튼 등)
 function flashTo(sels) {
   requestAnimationFrame(() => {
@@ -424,7 +422,7 @@ function flashTo(sels) {
     for (const el of els) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2000); }
   });
 }
-function closeModal() { UI.dlRedraw = null; $('#modal').classList.add('hidden'); }
+function closeModal() { $('#modal').classList.add('hidden'); }
 
 /* 디스크 한 칸 고르기 */
 function openPicker(slot) {
@@ -608,10 +606,11 @@ function openSetPicker() {
   openModal('디스크 세트', true);
 }
 
-/* ---------- 디스크 목록: 분해해도 되는 디스크 찾기 ----------
- * 같은 세트·칸·주 스탯·등급끼리, 고른 부옵(안 고르면 모든 부옵)의 강화 수치로만 비교한다.
- * 중복: 고른 부옵 중 가진 부옵이 같고 강화 수치도 모두 같다.
- * 상위호환: 다른 디스크가 이 디스크의 고른 부옵을 모두 가지고, 강화 수치가 모두 같거나 높으며 하나 이상 높다.
+/* ---------- 디스크 관리 화면: 고른 기준으로 점수, 중복·상위호환 찾기 ----------
+ * 점수 기준은 에이전트와 상관없이 이 화면에서 부옵마다 유효/보조/제외로 정한다(저장됨). 점수 = 유효 부옵 강화 수 + 보조 강화 수.
+ * 중복·상위호환은 같은 세트·칸·주 스탯·등급끼리, 기준 부옵(유효+보조, "유효만 비교"면 유효만, 기준이 없으면 모든 부옵)의 강화 수로만 비교한다.
+ * 중복: 기준 부옵 중 가진 부옵이 같고 강화 수도 모두 같다.
+ * 상위호환: 다른 디스크가 이 디스크의 기준 부옵을 모두 가지고, 강화 수가 모두 같거나 높으며 하나 이상 높다.
  */
 function discDominance(pick = []) {
   const sel = pick.length ? new Set(pick) : null;
@@ -623,7 +622,7 @@ function discDominance(pick = []) {
   const beats = (b, a) => { // b 가 a 의 상위호환인가
     let gt = false;
     for (const s of subsOf(a)) { const u = up(b, s.key); if (u < s.upgrades) return false; if (u > s.upgrades) gt = true; }
-    if (!gt) for (const s of subsOf(b)) if (!up(a, s.key)) { gt = true; break; } // a 에 없는 고른 부옵을 b 가 더 가짐
+    if (!gt) for (const s of subsOf(b)) if (!up(a, s.key)) { gt = true; break; } // a 에 없는 기준 부옵을 b 가 더 가짐
     return gt;
   };
   const sig = (d) => subsOf(d).map(s => s.key + ':' + s.upgrades).sort().join();
@@ -637,75 +636,137 @@ function discDominance(pick = []) {
   }
   return { dom, same };
 }
-function openDiscList() {
-  if (!S.raw) return;
-  const ci = charInfo();
-  const f = UI.dl || (UI.dl = { slot: 0, set: '', mode: 'all', subs: [], noEq: false, noLock: false, open: -1 });
-  f.mode = 'all'; // 열 때마다 '전체'부터
-  const draw = () => {
-    const { dom, same } = discDominance(f.subs);
-    const g = ci ? grades() : {};
-    const pool = S.discs.filter(d => (!f.slot || +d.slotKey === f.slot) && (!f.set || d.setKey === f.set));
-    const list = pool.filter(d => (f.mode === 'all' || (f.mode === 'dom' ? dom.has(d.idx) : same.has(d.idx)))
-      && (!f.noEq || !d.location) && (!f.noLock || !d.lock))
-      .sort((a, b) => setName(a.setKey).localeCompare(setName(b.setKey), 'ko') || a.slotKey - b.slotKey || a.mainStatKey.localeCompare(b.mainStatKey) || rollKey(b, g) - rollKey(a, g));
-    const sets = [...new Set(S.discs.map(d => d.setKey))].sort((a, b) => setName(a).localeCompare(setName(b), 'ko'));
-    // 디스크 한 장 = 가운데 디스크 칸과 같은 카드. tag: 오른쪽 아래 표시(상위호환·중복·상위·하위)
-    const card = (d, tag = '') => {
-      const subs = d.substats.map(s => { const p = subParts(s, d.rarity); return `<div class="g${f.subs.length ? (f.subs.includes(s.key) ? 2 : 0) : g[s.key] || 0}${upg(s)}"><span>${p.label}${pips(s.upgrades)}</span><span>${p.val}</span></div>`; }).join('');
-      const r = ci ? discRoll(d, g) : null;
-      return `<div class="disc dlc" style="--sc:${setColor(d.setKey)}">
-        <div class="dh"><span class="dno">${d.slotKey}</span>${setPic(d.setKey, 'set dsock r' + (d.rarity || 'S'))}
-          <div class="dht"><div class="dset">${esc(setName(d.setKey))}</div><div class="muted xs">${d.rarity || 'S'} · Lv${d.level}${d.lock ? ' · 🔒' : ''}${d.trash ? ' · 버림' : ''}</div></div>${r ? `<span class="dscore">${rollText(r.v, r.s)}</span>` : ''}</div>
-        <div class="dmain"><span>${mainLabel(d.mainStatKey)}</span><b>${mainValText(d)}</b></div>
-        <div class="subs">${subs}</div>
-        <div class="dlf">${d.location ? `<span class="owner">${charPic(d.location, 'circle xs')}${esc(charName(d.location))}</span>` : ''}<span class="spacer"></span>${tag}</div></div>`;
-    };
-    const tagOf = (d) => { const n = dom.get(d.idx)?.length || 0, m = same.get(d.idx)?.length || 0;
-      return n ? `<span class="dl-tag bad">상위호환 ${n}</span>` : m ? `<span class="dl-tag">중복 ${m + 1}개</span>` : ''; };
-    // 중복 보기: 같은 디스크끼리 한 묶음으로(목록 순서대로 첫 디스크 기준)
-    const groups = [];
-    if (f.mode === 'dom') for (const d of list) groups.push([d, ...dom.get(d.idx)]);
-    if (f.mode === 'same') {
-      const seen = new Set(), ord = new Map(list.map((d, i) => [d.idx, i]));
-      for (const d of list) {
-        if (seen.has(d.idx)) continue;
-        const mem = [d, ...same.get(d.idx)].sort((a, b) => (ord.get(a.idx) ?? 1e9) - (ord.get(b.idx) ?? 1e9));
-        mem.forEach(x => seen.add(x.idx));
-        groups.push(mem);
-      }
-    }
-    const shown = list.slice(0, 300);
-    $('#modalBody').innerHTML = `
-      <div class="pick-filters">
-        <div class="seticons"><button class="si ${!f.set ? 'on' : ''}" data-set="">전체</button>${sets.map(k => `<button class="si ${f.set === k ? 'on' : ''}" data-set="${k}" title="${esc(setName(k))}">${setPic(k, 'set sm')}</button>`).join('')}</div>
-        <div class="row2">
-          <div class="seg" id="dlSlot">${[0, 1, 2, 3, 4, 5, 6].map(i => `<button data-v="${i}" class="${f.slot === i ? 'on' : ''}">${i || '모든 칸'}</button>`).join('')}</div>
-          <div class="seg" id="dlMode">${[['all', '전체'], ['same', '중복'], ['dom', '상위호환']].map(([v, t]) => `<button data-v="${v}" class="${f.mode === v ? 'on' : ''}">${t}</button>`).join('')}</div>
-        </div>
-        <div class="chips" id="dlSubs" title="고른 부옵만 비교 (안 고르면 모든 부옵)">${SUB_KEYS.map(k => `<button class="c ${f.subs.includes(k) ? 'on' : ''}" data-k="${k}">${subParts({ key: k, upgrades: 1 }, 'S').label}</button>`).join('')}</div>
-        <div class="row2"><button class="btn small dl-reset" id="dlSubClr" ${f.subs.length ? '' : 'disabled'}>↺ 부옵 선택 초기화</button><span class="muted small">${f.subs.length ? `고른 부옵 ${f.subs.length}개로 비교` : '부옵 미선택: 부옵이 완전히 같은 중복·완전한 상위호환만'}</span></div>
-        <div class="row2">
-          <label class="switch"><input type="checkbox" id="dlNoEq" ${f.noEq ? 'checked' : ''}><span></span>장착 중 제외</label>
-          <label class="switch"><input type="checkbox" id="dlNoLock" ${f.noLock ? 'checked' : ''}><span></span>잠금 제외</label>
-          <span class="spacer"></span><span class="muted small">${f.mode === 'same' ? `${groups.length}묶음 · 디스크 ${groups.reduce((t, g) => t + g.length, 0)}개` : f.mode === 'dom' ? `상위호환 있는 디스크 ${groups.length}개` : `${list.length}개${list.length > shown.length ? ` · 앞 ${shown.length}개 표시` : ''}`}</span>
-        </div>
-      </div>
-      <div class="dlgrid-wrap">${f.mode === 'all'
-        ? (shown.length ? `<div class="dlgrid">${shown.map(d => card(d, tagOf(d))).join('')}</div>` : '<div class="empty small">해당하는 디스크가 없습니다.</div>')
-        : groups.slice(0, 150).map(mem => `<div class="dl-grp ${f.mode}"><div class="dlgrid">${mem.map((x, i) => card(x, f.mode === 'same' ? '' : i ? '<span class="dl-tag good">상위</span>' : '<span class="dl-tag bad">하위</span>')).join('')}</div></div>`).join('') || '<div class="empty small">해당하는 디스크가 없습니다.</div>'}</div>`;
-    const m = $('#modalBody');
-    m.querySelectorAll('[data-set]').forEach(b => b.onclick = () => { f.set = b.dataset.set; draw(); });
-    m.querySelectorAll('#dlSlot button').forEach(b => b.onclick = () => { f.slot = +b.dataset.v; draw(); });
-    m.querySelectorAll('#dlMode button').forEach(b => b.onclick = () => { f.mode = b.dataset.v; draw(); });
-    m.querySelectorAll('#dlSubs [data-k]').forEach(b => b.onclick = () => { const k = b.dataset.k; f.subs = f.subs.includes(k) ? f.subs.filter(x => x !== k) : [...f.subs, k]; draw(); });
-    const sc = $('#dlSubClr'); if (sc) sc.onclick = () => { f.subs = []; draw(); };
-    $('#dlNoEq').onchange = (e) => { f.noEq = e.target.checked; draw(); };
-    $('#dlNoLock').onchange = (e) => { f.noLock = e.target.checked; draw(); };
+const LS_DM = 'zdp_discmgr';
+function dmState() {
+  if (!UI.dm) {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(LS_DM) || 'null'); } catch (e) { /* 무시 */ }
+    UI.dm = Object.assign({ grades: {}, set: '', slot: 0, main: '', mode: 'all', onlyV: false, noEq: false, noLock: false, sort: 'score', limit: 120 }, s || {});
+  }
+  return UI.dm;
+}
+function dmSave() { const f = dmState(); localStorage.setItem(LS_DM, JSON.stringify({ ...f, limit: 120 })); }
+// 에이전트의 유효 옵션(플래너에서 바꾼 값 포함)
+function agentGrades(k) {
+  let st = null;
+  try { st = JSON.parse(localStorage.getItem(LS_SET + k) || 'null'); } catch (e) { /* 무시 */ }
+  return Object.assign(defaultGrades(k), st?.grades || {});
+}
+const GRADE_KO = { 2: '유효', 1: '보조', 0: '제외' };
+function setView(v) {
+  UI.view = v;
+  $('#buildPanel').closest('main').classList.toggle('hidden', v === 'discs');
+  $('#discView').classList.toggle('hidden', v !== 'discs');
+  document.querySelectorAll('#topNav [data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  if (v === 'discs') renderDiscView(); else render();
+}
+function renderDiscView() {
+  const el = $('#discView');
+  if (UI.view !== 'discs') return;
+  if (!S.raw) { el.innerHTML = '<div class="empty dm-empty">JSON 파일을 불러오면 가진 디스크를 볼 수 있습니다.</div>'; return; }
+  const f = dmState(), g = f.grades;
+  const hasCrit = SUB_KEYS.some(k => g[k] > 0);
+  const pick = SUB_KEYS.filter(k => f.onlyV ? g[k] === 2 : g[k] > 0);
+  const { dom, same } = discDominance(pick);
+  const keep = (d) => (!f.noEq || !d.location) && (!f.noLock || !d.lock);
+  const inSlot = (d) => !f.slot || +d.slotKey === f.slot;
+  const pool = S.discs.filter(d => keep(d) && inSlot(d) && (!f.set || d.setKey === f.set));
+  const mains = [...new Set(pool.map(d => d.mainStatKey))].sort((a, b) => mainLabel(a).localeCompare(mainLabel(b), 'ko'));
+  if (f.main && (f.slot < 4 || !mains.includes(f.main))) f.main = '';
+  const byMode = (d) => f.mode === 'all' || (f.mode === 'dom' ? dom.has(d.idx) : same.has(d.idx));
+  const setOrder = (a, b) => setName(a.setKey).localeCompare(setName(b.setKey), 'ko') || a.slotKey - b.slotKey || mainLabel(a.mainStatKey).localeCompare(mainLabel(b.mainStatKey), 'ko');
+  const sorts = { score: (a, b) => rollKey(b, g) - rollKey(a, g) || setOrder(a, b), low: (a, b) => rollKey(a, g) - rollKey(b, g) || setOrder(a, b), set: (a, b) => setOrder(a, b) || rollKey(b, g) - rollKey(a, g) };
+  const list = pool.filter(d => (!f.main || d.mainStatKey === f.main) && byMode(d)).sort(sorts[f.sort] || sorts.score);
+  // 세트 목록: 칸·제외 조건을 적용한 개수
+  const setCnt = {};
+  for (const d of S.discs) if (keep(d) && inSlot(d)) setCnt[d.setKey] = (setCnt[d.setKey] || 0) + 1;
+  const sets = Object.keys(setCnt).sort((a, b) => setName(a).localeCompare(setName(b), 'ko'));
+  const nAll = Object.values(setCnt).reduce((t, x) => t + x, 0);
+  const card = (d, tag = '') => {
+    const subs = d.substats.map(s => { const p = subParts(s, d.rarity); return `<div class="g${hasCrit ? g[s.key] || 0 : 1}${upg(s)}"><span>${p.label}${pips(s.upgrades)}</span><span>${p.val}</span></div>`; }).join('');
+    const r = discRoll(d, g);
+    return `<div class="disc dlc" style="--sc:${setColor(d.setKey)}">
+      <div class="dh"><span class="dno">${d.slotKey}</span>${setPic(d.setKey, 'set dsock r' + (d.rarity || 'S'))}
+        <div class="dht"><div class="dset">${esc(setName(d.setKey))}</div><div class="muted xs">${d.rarity || 'S'} · Lv${d.level}${d.lock ? ' · 잠금' : ''}${d.trash ? ' · 버림' : ''}</div></div>${hasCrit ? `<span class="dscore" title="유효 + 보조 강화 수">${rollText(r.v, r.s)}</span>` : ''}</div>
+      <div class="dmain"><span>${mainLabel(d.mainStatKey)}</span><b>${mainValText(d)}</b></div>
+      <div class="subs">${subs}</div>
+      <div class="dlf">${d.location ? `<span class="owner">${charPic(d.location, 'circle xs')}${esc(charName(d.location))}</span>` : '<span class="muted xs">미장착</span>'}<span class="spacer"></span>${tag}</div></div>`;
   };
-  draw();
-  openModal('디스크 목록', true);
-  UI.dlRedraw = draw; // 보기 전용 창: 실시간 반영 때 다시 그린다(livePoll)
+  const tagOf = (d) => { const n = dom.get(d.idx)?.length || 0, m = same.get(d.idx)?.length || 0;
+    return n ? `<span class="dl-tag bad">상위호환 ${n}</span>` : m ? `<span class="dl-tag">중복 ${m + 1}개</span>` : ''; };
+  // 중복·상위호환 보기: 묶음으로(목록 순서대로 첫 디스크 기준)
+  const groups = [];
+  if (f.mode === 'dom') for (const d of list) groups.push([d, ...dom.get(d.idx)]);
+  if (f.mode === 'same') {
+    const seen = new Set(), ord = new Map(list.map((d, i) => [d.idx, i]));
+    for (const d of list) {
+      if (seen.has(d.idx)) continue;
+      const mem = [d, ...same.get(d.idx)].sort((a, b) => (ord.get(a.idx) ?? 1e9) - (ord.get(b.idx) ?? 1e9));
+      mem.forEach(x => seen.add(x.idx));
+      groups.push(mem);
+    }
+  }
+  const nItems = f.mode === 'all' ? list.length : groups.length;
+  const shown = Math.min(nItems, f.limit);
+  const agents = Object.values(S.chars).map(c => c.key).filter(k => G.chars[k]).sort((a, b) => charName(a).localeCompare(charName(b), 'ko'));
+  const nV = SUB_KEYS.filter(k => g[k] === 2).length, nS = SUB_KEYS.filter(k => g[k] === 1).length;
+  const summary = f.mode === 'same' ? `중복 ${groups.length}묶음 · 디스크 ${groups.reduce((t, x) => t + x.length, 0)}개`
+    : f.mode === 'dom' ? `상위호환이 있는 디스크 ${groups.length}개` : `디스크 ${list.length}개`;
+  const modeHelp = { all: '조건에 맞는 모든 디스크', same: '같은 세트·칸·주 스탯에서 기준 부옵과 강화 수가 똑같은 디스크 묶음', dom: '같은 세트·칸·주 스탯에서 기준 부옵이 모두 같거나 더 좋은 디스크가 있는 것(왼쪽이 하위)' };
+  // 다시 그려도 왼쪽 열(세트 목록 등)의 스크롤 위치는 그대로
+  const keepTop = el.querySelector('.dside')?.scrollTop || 0, keepSets = el.querySelector('.dm-sets')?.scrollTop || 0;
+  el.innerHTML = `
+    <aside class="dside">
+      <section class="card dm-sec">
+        <div class="card-h">점수 기준 <span class="spacer"></span><span class="muted xs">유효 ${nV} · 보조 ${nS}</span></div>
+        <p class="muted xs dm-help">부옵을 누를 때마다 유효 → 보조 → 제외. 점수 = 유효 강화 수 + 보조 강화 수.</p>
+        <div class="dm-grades">${SUB_KEYS.map(k => `<button class="dg dg${g[k] || 0}" data-k="${k}"><span>${subParts({ key: k, upgrades: 1 }, 'S').label}</span><em>${GRADE_KO[g[k] || 0]}</em></button>`).join('')}</div>
+        <div class="dm-row"><select id="dmAgent"><option value="">에이전트 유효 옵션 불러오기…</option>${agents.map(k => `<option value="${k}">${esc(charName(k))}</option>`).join('')}</select>
+          <button class="btn small" id="dmClear" ${hasCrit ? '' : 'disabled'}>초기화</button></div>
+      </section>
+      <section class="card dm-sec">
+        <div class="card-h">칸 · 주 스탯</div>
+        <div class="seg dm-seg" id="dmSlot">${[0, 1, 2, 3, 4, 5, 6].map(i => `<button data-v="${i}" class="${f.slot === i ? 'on' : ''}">${i || '전체'}</button>`).join('')}</div>
+        ${f.slot >= 4 ? `<div class="chips dm-mains" id="dmMain"><button class="c ${!f.main ? 'on' : ''}" data-v="">모든 주 스탯</button>${mains.map(k => `<button class="c ${f.main === k ? 'on' : ''}" data-v="${k}">${mainLabel(k)}</button>`).join('')}</div>` : '<p class="muted xs dm-help">4-6번 칸을 고르면 주 스탯으로도 거를 수 있습니다.</p>'}
+      </section>
+      <section class="card dm-sec dm-setsec">
+        <div class="card-h">세트</div>
+        <div class="dm-sets" id="dmSets">
+          <button class="dm-set ${!f.set ? 'on' : ''}" data-set=""><span class="pic set sm none" data-t="ALL"></span><b>모든 세트</b><em>${nAll}</em></button>
+          ${sets.map(k => `<button class="dm-set ${f.set === k ? 'on' : ''}" data-set="${k}">${setPic(k, 'set sm')}<b>${esc(setName(k))}</b><em>${setCnt[k]}</em></button>`).join('')}
+        </div>
+      </section>
+    </aside>
+    <section class="dmain-area">
+      <div class="dm-bar">
+        <div class="seg" id="dmMode">${[['all', '전체'], ['same', '중복'], ['dom', '상위호환']].map(([v, t]) => `<button data-v="${v}" class="${f.mode === v ? 'on' : ''}">${t}</button>`).join('')}</div>
+        <label class="switch" title="중복·상위호환을 판단할 때 보조 부옵은 빼고 유효 부옵만 비교"><input type="checkbox" id="dmOnlyV" ${f.onlyV ? 'checked' : ''}><span></span>유효 부옵만 비교</label>
+        <label class="switch"><input type="checkbox" id="dmNoEq" ${f.noEq ? 'checked' : ''}><span></span>장착 중 제외</label>
+        <label class="switch"><input type="checkbox" id="dmNoLock" ${f.noLock ? 'checked' : ''}><span></span>잠금 제외</label>
+        <span class="spacer"></span>
+        <select id="dmSort" title="정렬">${[['score', '점수 높은 순'], ['low', '점수 낮은 순'], ['set', '세트·칸 순']].map(([v, t]) => `<option value="${v}" ${f.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      </div>
+      <div class="dm-sum"><b>${summary}</b><span class="muted small">${modeHelp[f.mode]}${f.mode !== 'all' ? ` · 비교 부옵: ${pick.length ? pick.map(k => subParts({ key: k, upgrades: 1 }, 'S').label).join(', ') : '모든 부옵'}` : ''}</span></div>
+      ${hasCrit ? '' : '<div class="dm-note">왼쪽 "점수 기준"에서 유효·보조 부옵을 고르면 점수가 표시됩니다.</div>'}
+      <div class="dm-list">${f.mode === 'all'
+        ? (list.length ? `<div class="dlgrid">${list.slice(0, shown).map(d => card(d, tagOf(d))).join('')}</div>` : '<div class="empty small">해당하는 디스크가 없습니다.</div>')
+        : groups.slice(0, shown).map(mem => `<div class="dl-grp ${f.mode}"><div class="dlgrid">${mem.map((x, i) => card(x, f.mode === 'same' ? '' : i ? '<span class="dl-tag good">상위</span>' : '<span class="dl-tag bad">하위</span>')).join('')}</div></div>`).join('') || '<div class="empty small">해당하는 디스크가 없습니다.</div>'}
+        ${nItems > shown ? `<button class="btn dm-more" id="dmMore">더 보기 (${shown} / ${nItems})</button>` : ''}</div>
+    </section>`;
+  el.querySelector('.dside').scrollTop = keepTop; el.querySelector('.dm-sets').scrollTop = keepSets;
+  const upd = (fn) => (e) => { fn(e); f.limit = 120; dmSave(); renderDiscView(); };
+  el.querySelectorAll('.dm-grades [data-k]').forEach(b => b.onclick = upd(() => { const k = b.dataset.k, v = g[k] || 0; g[k] = v === 0 ? 2 : v === 2 ? 1 : 0; }));
+  $('#dmAgent').onchange = upd((e) => { if (e.target.value) f.grades = agentGrades(e.target.value); });
+  $('#dmClear').onclick = upd(() => { f.grades = {}; });
+  el.querySelectorAll('#dmSlot button').forEach(b => b.onclick = upd(() => { f.slot = +b.dataset.v; }));
+  el.querySelectorAll('#dmMain button').forEach(b => b.onclick = upd(() => { f.main = b.dataset.v; }));
+  el.querySelectorAll('#dmSets [data-set]').forEach(b => b.onclick = upd(() => { f.set = b.dataset.set; }));
+  el.querySelectorAll('#dmMode button').forEach(b => b.onclick = upd(() => { f.mode = b.dataset.v; }));
+  $('#dmOnlyV').onchange = upd((e) => { f.onlyV = e.target.checked; });
+  $('#dmNoEq').onchange = upd((e) => { f.noEq = e.target.checked; });
+  $('#dmNoLock').onchange = upd((e) => { f.noLock = e.target.checked; });
+  $('#dmSort').onchange = upd((e) => { f.sort = e.target.value; });
+  const more = $('#dmMore'); if (more) more.onclick = () => { f.limit += 120; renderDiscView(); };
 }
 
 /* ---------- 오른쪽: 조건·결과 ---------- */
@@ -1038,12 +1099,12 @@ async function livePoll() {
     clearTimeout(tm);
     LIVE.ok = true; LIVE.st = st;
     const ready = st.revision > 0 && ['agents', 'discs', 'weapons'].every(k => (st.loaded || []).includes(k));
-    // 탐색 중이거나 고르기 창이 열려 있으면 디스크 번호가 바뀌지 않게 다음 확인으로 미룬다(디스크 목록 창은 보기 전용이라 바로 반영)
-    const busy = S.running || (!$('#modal').classList.contains('hidden') && !UI.dlRedraw);
+    // 탐색 중이거나 고르기 창이 열려 있으면 디스크 번호가 바뀌지 않게 다음 확인으로 미룬다(디스크 관리 화면은 보기 전용이라 바로 반영)
+    const busy = S.running || !$('#modal').classList.contains('hidden');
     if (ready && LIVE.on && !busy && (liveTag(st) !== LIVE.tag || !S.raw)) {
       const text = await (await fetch(LIVE_URL + '/zod.json', { cache: 'no-store' })).text();
       liveApply(text, liveTag(st));
-      if (UI.dlRedraw) UI.dlRedraw();
+      renderDiscView();
     }
   } catch (e) { LIVE.ok = false; }
   LIVE.busy = false;
@@ -1086,6 +1147,7 @@ function init() {
   if (!G) { document.body.innerHTML = '<div class="empty">gamedata.js 를 읽지 못했습니다. build_data.py 를 먼저 실행하세요.</div>'; return; }
   $('#fileInput').onchange = (e) => { const f = e.target.files[0]; if (f) f.text().then(loadFileText); e.target.value = ''; };
   $('#liveBtn').onclick = () => liveSet(!LIVE.on);
+  document.querySelectorAll('#topNav [data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
   $('#modalClose').onclick = closeModal;
   $('#modal').onclick = (e) => { if (e.target.id === 'modal') closeModal(); };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });

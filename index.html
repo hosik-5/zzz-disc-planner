@@ -9,6 +9,7 @@
 <body>
 <header class="top">
   <div class="brand"><span class="logo">ZZZ</span> 디스크 플래너</div>
+  <nav class="topnav" id="topNav"><button data-view="plan" class="on">플래너</button><button data-view="discs">디스크 관리</button></nav>
   <div class="spacer"></div>
   <div id="dataStatus" class="status muted">JSON 파일을 불러오거나 창에 끌어다 놓으세요.</div>
   <button class="pill live off" id="liveBtn"><i></i>실시간</button>
@@ -21,6 +22,7 @@
   <section class="panel build" id="buildPanel"></section>
   <aside class="panel search-panel" id="searchPanel"></aside>
 </main>
+<main class="dview hidden" id="discView"></main>
 
 <div id="modal" class="modal hidden">
   <div class="modal-box">
