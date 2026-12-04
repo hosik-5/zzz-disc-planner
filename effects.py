@@ -19,8 +19,14 @@ import re
 INF = 1e9
 
 
+# 원문 용어 태그 중 이름이 비어 오는 것(nanoka 는 <Term:N></Term> 을 빈 태그로 준다). 뜻은 다른 문장의 쓰임으로 확인:
+# 3000015 = 절상 피해 ("치명타 발동 시 예리 피해는 치명타 피해 보너스 대신 <Term:3000015> 보너스")
+TERM_KO = {"3000015": "절상 피해"}
+
+
 def clean(t):
-    return re.sub(r"<[^>]+>", "", t or "")
+    t = re.sub(r"<Term:(\d+)></Term>", lambda m: TERM_KO.get(m.group(1), m.group(0)), t or "")
+    return re.sub(r"<[^>]+>", "", t)
 
 
 def f(x):
@@ -80,8 +86,8 @@ CHAR_RULES = [
      "M4", r"자신의 공격력이 ([\d.]+)% 증가",
      lambda m: [dict(dst="atk_", add=f(m[0]) / 100)]),
     ("norma_cd", ["Norma"], "초기 치명타 확률 → 치명타 피해", "combat", True, "", "단계 미확인(옵티마이저에도 없음, 장비창일 수 있음)",
-     "core", r"초기 치명타 확률이 (\d+)%를 초과한 경우, 초과한 1%당 치명타 피해가 ([\d.]+)% 증가",
-     lambda m: [dict(dst="crit_dmg_", src="crit_", thr=f(m[0]) / 100, ratio=f(m[1]), srcTown=True)]),
+     "core", r"초기 치명타 확률이 (\d+)%를 초과한 경우, 초과한 1%당 치명타 피해가 ([\d.]+)% 증가한다\.\s*최대 ([\d.]+)% 추가로 증가",
+     lambda m: [dict(dst="crit_dmg_", src="crit_", thr=f(m[0]) / 100, ratio=f(m[1]), cap=f(m[2]) / 100, srcTown=True)]),
     ("sigrid_atk", ["Sigrid"], "레벨 비례 공격력", "combat", True, "파티에 지원 또는 격파", "",
      "core", r"시그리드의 공격력이 (\d+)pt 증가하며, 해당 효과는 캐릭터 레벨에 따라 레벨당 (\d+)pt씩, 최대 (\d+)pt",
      lambda m: [dict(dst="atk", add=f(m[0]), perLvl=f(m[1]), cap=f(m[2]))]),
@@ -112,16 +118,31 @@ ENG_STAT = [
 ]
 STAT_ALT = "|".join(re.escape(n) for n, _, _ in ENG_STAT)
 SUBJ = r"(?:착용자의 |착용자가 주는 |자신의 |파티 내 모든 캐릭터의 )?"
-HIT_RX = re.compile(r"(" + STAT_ALT + r")[이가] ([\d.]+)(%|pt) (?:증가|상승)")
+# "치명타 피해가 추가로 22% 증가", "치명타 확률이 8초 동안 20% 증가", "추가로 15초 동안 20% 증가"도 같은 효과로 읽는다
+DUR = r"(?:추가로 )?(?:[\d.]+초 동안 )?"
+HIT_RX = re.compile(r"(" + STAT_ALT + r")[이가] " + DUR + r"([\d.]+)(%|pt) (?:추가로 )?(?:증가|상승)")
+# "공격력 1000pt 및 치명타 피해 30%가 증가": 스탯 두 개가 한 동사에 묶인 문장
+PAIR_RX = re.compile(r"(" + STAT_ALT + r") ([\d.]+)(%|pt) 및 (" + STAT_ALT + r") ([\d.]+)(%|pt)[이가] (?:증가|상승)")
 
 
 def split_sents(t):
     return [s.strip() for s in re.split(r"(?<=다\.)\s*|\n", clean(t)) if s.strip()]
 
 
-def char_rules(key, ko_detail, warn):
+def passive_levels(ko_detail):
+    """핵심 패시브 단계 1-7 원문. 일부 에이전트(귤복복·엘렌 등 9명)는 단계마다 판이 두 개(id 끝 01-07, 08-14)이고
+    뒤 판은 문장이 더 붙은 다른 판(잠재력 각성판으로 보임, 미확인)이라 단계마다 id 가 작은 기본판만 쓴다.
+    두 판을 섞으면 단계마다 문장 수가 달라 효과가 통째로 빠진다(2026-12-05 확인)."""
     lv = ko_detail["passive"]["level"]
-    core_texts = [" ".join(clean(x) for x in lv[k]["desc"]) for k in sorted(lv, key=lambda k: lv[k]["level"])]
+    base = {}
+    for k, x in lv.items():
+        if x["level"] not in base or int(k) < int(base[x["level"]][0]):
+            base[x["level"]] = (k, x)
+    return [base[n][1] for n in sorted(base)]
+
+
+def char_rules(key, ko_detail, warn):
+    core_texts = [" ".join(clean(x) for x in L["desc"]) for L in passive_levels(ko_detail)]
     talents = ko_detail.get("talent") or {}
     out = []
     for rid, chars, name, stage, on, cond, note, where, rx, build in CHAR_RULES:
@@ -248,6 +269,7 @@ OTHER_RX = re.compile(r"다른 캐릭터|착용자 이외|착용자 외|자신 �
 STACK_RX = re.compile(r"최대 (?:중첩|보유|누적|중첩 횟수)?[:：]? ?(\d+)\s*(?:스택|회 중첩|중첩)|최대 중첩 횟수[:：]? ?(\d+)")
 PER_RX = re.compile(r"[\d.]+(?:pt|%|회)?당|스택당|마다")
 COOLDOWN = re.compile(r"[\d.]+초(?:마다| 동안)[^,.]*최대 \d+회[^,.]*|[\d.]+초마다")
+CONV_REV_RX = re.compile(r"(" + STAT_ALT + r")[이가] (?:\S+ ){0,3}?초기 (" + STAT_ALT + r")의 ([\d.]+)%만큼 (?:추가로 )?(?:증가|상승)")
 CONV_RX = re.compile(r"(초기 )?(" + STAT_ALT + r")(?:의|) ([\d.]+)%만큼 (?:\S+ ){0,3}?(" + STAT_ALT + r")[이가] (?:추가로 )?(?:증가|상승)")
 FROM_KEY = {"공격력": "atk", "방어력": "def", "HP 최대치": "hp", "충격력": "impact", "이상 장악력": "anomMas", "이상 마스터리": "anomProf",
             "관통률": "pen_", "치명타 확률": "crit_", "치명타 피해": "crit_dmg_", "에너지 자동 회복": "enerRegen"}
@@ -288,7 +310,14 @@ def prop_hits(s, nxt=""):
             continue
         g = gain / 100 if gu == "%" else gain
         after = s[m.end():]
+        # 이어 붙은 효과 "…0.1pt당 이상 장악력이 2.5pt 증가하며, 주는 피해가 2% 증가한다"는 같은 비례로 본다
+        ch = re.match(r"(?:하며|하고), (주는 피해|" + STAT_ALT + r")[이가] ([\d.]+)(%|pt) (?:증가|상승)", after)
+        if ch:
+            after = after[:ch.start()]  # 앞 효과의 상한을 뒤 효과 문구에서 찾지 않게
+        # 다음 문장 "이상 장악력은 최대 25pt, 주는 피해는 최대 20% 증가"처럼 이름이 붙은 상한
+        named = lambda nm, u: re.search(re.escape(nm) + r"[은는] 최대 ([\d.]+) ?" + re.escape(u), nxt)
         cap = (re.search(r"최대 (?:[^.,]{0,12}?)([\d.]+) ?" + re.escape(gu), after) or re.search(r"^\(?최대 (?:[^.,]{0,12}?)([\d.]+) ?" + re.escape(gu), nxt)
+               or named(dname, gu)
                or re.search(r"최대 (?:[^.,]{0,12}?)([\d.]+) ?" + re.escape(gu), before[m.start() - 60 if m.start() > 60 else 0:]))
         capv = (float(cap.group(1)) / (100 if gu == "%" else 1)) if cap else None
         if capv is not None and dst in ("defIgnAll_", "resIgn_"):
@@ -299,6 +328,18 @@ def prop_hits(s, nxt=""):
         conv = dict(src=src, srcTown=bool(m.group(1) or (t and t.group(1))), thr=thr, cap=capv)
         pos = m.start(5)
         out.append((f"{src_name} 비례 → {dname}", dst, g / unit, pos, None, conv, (m.start(5), m.end())))
+        if ch:
+            n2, g2, u2 = ch.group(1), float(ch.group(2)), ch.group(3)
+            if n2 == "주는 피해":
+                d2 = "dmg_" if u2 == "%" else None
+            else:
+                pk, qk = next((p, q) for n, p, q in ENG_STAT if n == n2)
+                d2 = pk if u2 == "%" else qk
+            if d2:
+                c2 = named(n2, u2)
+                conv2 = dict(conv, cap=(float(c2.group(1)) / (100 if u2 == "%" else 1)) if c2 else None)
+                a, b = m.end() + ch.start(1), m.end() + ch.end()
+                out.append((f"{src_name} 비례 → {n2}", d2, (g2 / 100 if u2 == "%" else g2) / unit, a, None, conv2, (a, b)))
     return out
 
 
@@ -317,6 +358,15 @@ def scan_char(s, nxt=""):
         key = pct_key if unit == "%" else pt_key
         if key:
             out.append((name, key, float(h.group(2)) / (100 if unit == "%" else 1), h.start(), None, None))
+    for m in PAIR_RX.finditer(s):
+        if re.search(r"\]의 $", s[:m.start()]):
+            continue  # "[병기]의 공격력 …": 소환물 등 다른 대상의 스탯
+        for gi in (1, 4):
+            name, unit = m.group(gi), m.group(gi + 2)
+            pct_key, pt_key = next((p, q) for n, p, q in ENG_STAT if n == name)
+            key = pct_key if unit == "%" else pt_key
+            if key:
+                out.append((name, key, float(m.group(gi + 1)) / (100 if unit == "%" else 1), m.start(gi), None, None))
     for m in CONV_RX.finditer(s):
         src = FROM_KEY.get(m.group(2))
         dname = m.group(4)
@@ -324,21 +374,46 @@ def scan_char(s, nxt=""):
         dst = {"atk_": "atk", "def_": "def", "hp_": "hp", "impact_": "impact", "anomMas_": "anomMas"}.get(pct_key, pt_key or pct_key)
         if src and dst:
             out.append((f"{m.group(2)} → {dname}", dst, float(m.group(3)) / 100, m.start(), None, dict(src=src, srcTown=bool(m.group(1)))))
-    for m in re.finditer(r"주는 피해가 ([\d.]+)% (?:증가|상승)", s):
+    # 반대 어순 전환 "자신의 공격력이 소우카쿠 초기 공격력의 20%만큼 증가하며, 최대 500pt를 초과하지 않는다"
+    for m in CONV_REV_RX.finditer(s):
+        src = FROM_KEY.get(m.group(2))
+        pct_key, pt_key = next((p, q) for n, p, q in ENG_STAT if n == m.group(1))
+        dst = {"atk_": "atk", "def_": "def", "hp_": "hp", "impact_": "impact", "anomMas_": "anomMas"}.get(pct_key, pt_key or pct_key)
+        if src and dst:
+            cap = re.match(r"[^.]{0,12}?최대 ([\d.]+)pt", s[m.end():]) or re.match(r"\(?[^.]{0,20}?최대 ([\d.]+)pt", nxt)
+            out.append((f"초기 {m.group(2)} → {m.group(1)}", dst, float(m.group(3)) / 100, m.start(),
+                        None, dict(src=src, srcTown=True, cap=float(cap.group(1)) if cap else None)))
+    # 주는 피해 증가: "주는 피해가", "파티 내 모든 캐릭터의 피해가", "…있을 경우 피해가 추가로", "이번 피해가 추가로"
+    for m in re.finditer(r"(?:주는|캐릭터의|경우|이번) 피해가 " + DUR + r"([\d.]+)% (?:추가로 )?(?:증가|상승)", s):
         if inside(m.start()):
             continue
         out.append(("주는 피해", "dmg_", float(m.group(1)) / 100, m.start(), None, None))
-    for m in re.finditer(r"방어력을 ([\d.]+)% 무시", s):
+    # "[콤보 스킬]/[궁극기]로 주는 피해가 20%/40% 증가": 기술마다 따로(auto_phase가 이름의 [기술]로 한정)
+    for m in re.finditer(r"\[([^\]]+)\]/\[([^\]]+)\](?:으로|로) 주는 피해가 ([\d.]+)%/([\d.]+)% (?:증가|상승)", s):
+        out.append((f"[{m.group(1)}] 피해", "dmg_", float(m.group(3)) / 100, m.start(3), None, None))
+        out.append((f"[{m.group(2)}] 피해", "dmg_", float(m.group(4)) / 100, m.start(4), None, None))
+    # 관입 피해 증가: 명파 에이전트 전용 피해 보너스(auto_phase가 특성을 명파로 묶음)
+    for m in re.finditer(r"(?:(물리|불|얼음|전기|에테르|바람)(?: 속성)? )?관입 피해(?:가 (?:추가로 )?([\d.]+)%| ([\d.]+)%) (?:증가|상승)", s):
+        el = ELEM_ALL.get(m.group(1) or "")
+        out.append(("관입 피해", f"{el}_dmg_" if el else "dmg_", float(m.group(2) or m.group(3)) / 100, m.start(), None, None))
+    # "파티 내 모든 캐릭터의 치명타 피해가 40% 증가하고, 자신은 추가로 10% 증가": 앞 효과와 같은 스탯이 자신에게 더
+    for m in re.finditer(r"자신은 추가로 ([\d.]+)% 증가", s):
+        prev = [x for x in out if x[3] < m.start() and x[1].endswith("_")]
+        if prev:
+            p = max(prev, key=lambda x: x[3])
+            out.append((p[0] + "(자신 추가)", p[1], float(m.group(1)) / 100, m.start(), p[4], None))
+    # "방어력을 15% 무시"와 "(타깃) 방어력의 20%를 무시" 두 어순 (별의 비석 "적의 방어력 20%를"은 set4_effects가 예리 전용으로 따로 읽음)
+    for m in re.finditer(r"방어력(?:을 ([\d.]+)%|의 ([\d.]+)%를) 무시", s):
         if not inside(m.start()):
-          out.append(("방어 무시", "defIgnAll_", float(m.group(1)) / 100, m.start(), None, None))
+            out.append(("방어 무시", "defIgnAll_", float(m.group(1) or m.group(2)) / 100, m.start(), None, None))
     for m in re.finditer(r"(?:모든 속성 |(물리|불|얼음|전기|에테르|바람)(?: 속성)? )?(?:피해 )?저항을 ([\d.]+)% 무시", s):
         if not s[:m.start()].endswith("축적 ") and not inside(m.start() + len(m.group(0)) - 8):
             out.append(("속성 저항 무시", "resIgn_", float(m.group(2)) / 100, m.start(), ELEM_ALL.get(m.group(1) or ""), None))
-    foe = lambda m: re.search(r"적|타깃", s[:m.start()]) is not None
+    foe = lambda m: re.search(r"적|타깃|디버프", s[:m.start()]) is not None
     for m in re.finditer(r"방어력이 ([\d.]+)% 감소", s):
         if foe(m):
             out.append(("적 방어력 감소", "defIgnAll_", float(m.group(1)) / 100, m.start(), None, None))
-    for m in re.finditer(r"(?:모든 속성 |(물리|불|얼음|전기|에테르|바람)(?: 속성)? )?(?:피해 )?저항이 ([\d.]+)% 감소", s):
+    for m in re.finditer(r"(?:모든 속성 |(물리|불|얼음|전기|에테르|바람)(?: 속성)? )?(?:피해 )?저항이 (?:추가로 )?([\d.]+)% 감소", s):
         if foe(m) and not s[:m.start()].endswith("축적 "):
             out.append(("적 속성 저항 감소", "resIgn_", float(m.group(2)) / 100, m.start(), ELEM_ALL.get(m.group(1) or ""), None))
     for m in re.finditer(r"받는 (?:([^.]{0,30}?) )?피해가 ([\d.]+)% 증가", s):
@@ -352,7 +427,9 @@ def scan_char(s, nxt=""):
         out.append(("속성 이상 기본 치명타 확률", "anomCrit_", float(m.group(1)) / 100, m.start(), None, None))
         out.append(("속성 이상 기본 치명타 피해", "anomCritDmg_", float(m.group(2)) / 100, m.start(2), None, None))
     ac = {"crit_": "anomCrit_", "crit_dmg_": "anomCritDmg_"}
-    out = [(n, ac[k], v, p, a, c) if k in ac and re.search(r"(?:해당 효과|이상 피해)의 (?:추가 )?$", s[max(0, p - 12):p]) else (n, k, v, p, a, c)
+    # 제인 "해당 [강타]의 치명타 피해", "[강타] 피해가 치명타를 발동하면 해당 치명타 피해"도 속성 이상 치명타
+    anom_rx = r"(?:해당 효과|이상 피해)의 (?:추가 )?$|\[(?:강타|작열|난개)\](?:의 |\s*피해가 치명타를 발동하면 해당 )$"
+    out = [(n, ac[k], v, p, a, c) if k in ac and re.search(anom_rx, s[max(0, p - 40):p]) else (n, k, v, p, a, c)
            for n, k, v, p, a, c in out]
     return sorted(out, key=lambda x: x[3])
 
@@ -467,6 +544,20 @@ def auto_phase(phases, names, force_cond=False):
                         phrase = True
                     else:
                         skill = False
+            # "스킬의 치명타 확률이 12% 증가하고, 치명타 피해가 30% 증가": 주어 없이 이어진 뒤 효과는 앞 효과("스킬의")와 같은 범위
+            if j > 0 and not skill and out and out[-1]["text"] == s1 and out[-1]["skill"] and out[-1]["stat"] == hits[j - 1][1]:
+                ppos = hits[j - 1][3]
+                if re.search(r"스킬의 $", s1[:ppos]) and re.fullmatch(r"[^,]*(?:하고|하며), ", s1[ppos:pos]):
+                    prev = out[-1]
+                    skill, refs, soft, phrase = True, prev["refs"], prev["soft"], prev["phrase"]
+            # "임의의 스킬이 [결산] 효과 발동 시, 이번 피해가 추가로 60% 증가": 그 [기술] 타격에만(못 찾으면 계산 불가로 표시)
+            if s1.startswith("이번 피해", pos):
+                skill, refs, soft, phrase = True, re.findall(r"\[([^\]]+)\]", head), False, False
+            per_skill = re.fullmatch(r"\[(.+)\] 피해", name)
+            if per_skill:
+                skill, refs, soft, phrase = True, [per_skill.group(1)], False, False
+            if name == "관입 피해" and spec is None:
+                spec = "rupture"
             uncond = not force_cond and re.fullmatch(subj, s1[:hits[0][3]]) is not None
             cond = []
             if force_cond:
@@ -515,8 +606,7 @@ def auto_effects(key, ko_detail, manual, warn):
         rules.append(dict(id=rid, name=name_txt, stage="combat", on=on, cond=cond, why=x["why"], note="", auto=True, stat=x["stat"], attr=x["attr"],
                           spec=x["spec"], convs=x["convs"], lvl=x["lvl"], skill=x["skill"], refs=x["refs"], soft=x["soft"], phrase=x["phrase"], text=x["text"], **vals_by, **kw))
 
-    lv = ko_detail["passive"]["level"]
-    levels = [lv[k] for k in sorted(lv, key=lambda k: lv[k]["level"])]
+    levels = passive_levels(ko_detail)
     for j, pname in enumerate(levels[0]["name"]):
         phases = [split_sents(x["desc"][j] if j < len(x["desc"]) else "") for x in levels]
         add_ab = j >= 1
@@ -545,3 +635,79 @@ def cond_of(x):
 
 def strip_name(t):
     return re.sub(r"<[^>]+>", "", t or "").strip()
+
+
+# ---------- 누락 검사: 원문에 "N% 증가·감소·무시"가 있는데 어떤 효과로도 읽히지 않은 문장 ----------
+# 빌드 끝에 건수를, tests/effects_coverage.py 가 목록을 보여 준다. 새 문장 틀이 나오면 여기서 먼저 드러난다.
+NUM_EFF = re.compile(r"([\d.]+)%(?:를|을|가|이|씩|만큼)? ?(?:추가로 )?(증가|감소|무시|상승)")
+COV_SKIP = re.compile(r"그로기|배율|축적|회복|에너지|데시벨|쿨타임|재사용 대기|지속 시간|체간|공격자가 주는|감면|실드|보호막|치유|이동 속도|획득 효율"
+                      r"|호평|결의|튕겨낼|HP가 [\d.]+% 감소|받는 피해가 [\d.]+% 감소|경직")
+COV_KINDS = [  # (분류, 문장 조각 정규식) 앞에서부터 처음 맞는 것
+    ("계산 칸 없음", re.compile(r"\[(?:혼돈|침식|난개|풍화|난류|강타|잿불|오염|변이|합일)\][^,.]{0,12}피해|속성 이상 피해|이상 피해|직접 공격 피해|변이 계수|최종 피해")),
+    ("다른 효과 강화", re.compile(r"버프 효과|증가 효과|효과가 기존의|효과 최대치|해당 효과가|\]이 추가로|\[격앙\]은")),
+    ("다른 대상", re.compile(r"다른 캐릭터|파티원 중 다른|\[병기\]|적 유닛이 받는|상태 부여 시, 추가로")),
+    ("파티 구성별 수치", re.compile(r"[\d.]+%/[\d.]+%/[\d.]+%")),
+    ("표에 없는 타격", re.compile(r"이번 공격은")),
+]
+# set4_effects 가 따로 읽는 문장(별의 비석 예리 방어 무시, 가시 돋친 장미 계단)
+COV_SPECIAL = re.compile(r"예리 피해를 줄 때 적의 방어력|초기 (?:방어력|공격력|HP 최대치)이 \d+/\d+pt 이상일 때")
+
+
+def coverage(sents_by_tag):
+    """sents_by_tag: [(위치 이름, 문장 목록)] → [(분류, 위치 이름, 문장 조각)]. 계산 대상 아님은 빼고 돌려준다."""
+    out = []
+    for tag, sents in sents_by_tag:
+        whole = " ".join(sents)
+        # 같은 설명 안에 비례·스택·레벨 비례 효과가 있으면 "최대 N%"는 그 상한으로 본다
+        ratio_ctx = PER_RX.search(whole) or re.search(r"스택|레벨당", whole) or any(h[5] for x in sents for h in scan_char(x))
+        for i, s in enumerate(sents):
+            nxt = sents[i + 1] if i + 1 < len(sents) else ""
+            hits = scan_char(s, nxt)
+            nums = list(NUM_EFF.finditer(s))
+            # 효과 하나가 자기 뒤의 첫 수치를 차지한다
+            taken = set()
+            for h in hits:
+                k = next((j for j, m in enumerate(nums) if m.start() >= h[3] and j not in taken), None)
+                if k is not None:
+                    taken.add(k)
+            for j, m in enumerate(nums):
+                if j in taken:
+                    continue
+                seg = s[max(0, m.start() - 45):m.end()]
+                if re.search(r"최대 (?:[^.,]{0,12}?)$", s[max(0, m.start() - 16):m.start()]) and ratio_ctx:
+                    continue  # 비례·스택 효과의 상한
+                if COV_SKIP.search(seg) or COV_SPECIAL.search(s):
+                    continue
+                kind = next((k for k, rx in COV_KINDS if rx.search(seg)), "놓친 후보")
+                out.append((kind, tag, seg))
+    return out
+
+
+def coverage_from_cache(cache):
+    """work/cache 의 nanoka 원문(에이전트·엔진·세트)으로 coverage 를 돌린다."""
+    import glob
+    import json
+    import os
+    groups = []
+    for f in sorted(glob.glob(os.path.join(cache, "nk_char_ko_*.json"))):
+        d = json.load(open(f, encoding="utf-8"))
+        nm = clean(d.get("name", ""))
+        top = passive_levels(d)[-1]
+        for j, desc in enumerate(top["desc"]):
+            groups.append((f"{nm} {strip_name(top['name'][j]) if j < len(top['name']) else '패시브'}", split_sents(desc)))
+        for m, t in (d.get("talent") or {}).items():
+            groups.append((f"{nm} {m}돌파", split_sents(t.get("desc", ""))))
+        pd = [x for x in (d.get("potential_detail") or {}).values() if strip_name(x.get("desc", ""))]
+        if pd:
+            groups.append((f"{nm} 잠재력", split_sents(max(pd, key=lambda x: x["level"])["desc"])))
+    for f in sorted(glob.glob(os.path.join(cache, "nk_weap_ko_*.json"))):
+        d = json.load(open(f, encoding="utf-8"))
+        tal = d.get("talents") or {}
+        if "5" in tal:
+            groups.append((f"엔진 {clean(d.get('name', ''))}", split_sents(tal["5"]["desc"])))
+    eq = os.path.join(cache, "nk_equipment.json")
+    if os.path.exists(eq):
+        for v in json.load(open(eq, encoding="utf-8")).values():
+            ko = v.get("ko") or {}
+            groups.append((f"세트 {ko.get('name')}", split_sents(ko.get("desc4", ""))))
+    return coverage(groups)

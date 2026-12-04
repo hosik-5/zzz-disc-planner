@@ -62,7 +62,7 @@ def name_to_key(name):
 
 
 def strip_tags(s):
-    return re.sub(r"<[^>]+>", "", s or "").strip()
+    return effects.clean(s).strip()  # 용어 태그(절상 피해 등)를 이름으로 바꾼 뒤 태그 제거
 
 
 def parse_disc_2p():
@@ -143,8 +143,7 @@ RX_NUM = re.compile(r"\d[\d,]*(?:\.\d+)?(?:%|pt|초|회|스택)?")
 
 def passive_nums(ko_detail):
     """코어 패시브(핵심 패시브·추가 능력) 원문에서 코어 단계마다 달라지는 수치. [{name, ctx, v: [7단계 글]}]"""
-    lv = ko_detail["passive"]["level"]
-    levels = [lv[k] for k in sorted(lv, key=lambda k: lv[k]["level"])]
+    levels = effects.passive_levels(ko_detail)
     out = []
     for j, name in enumerate(levels[0]["name"]):
         texts = [strip_tags(x["desc"][j]) if j < len(x["desc"]) else "" for x in levels]
@@ -289,7 +288,7 @@ def main():
         if pdt:
             d["pot"] = [{"lv": x["level"], "n": x.get("level_show_name", ""), "t": strip_tags(x.get("name", "")), "d": strip_tags(x.get("desc", ""))}
                         for x in sorted(pdt.values(), key=lambda x: x["level"])]
-        d["pname"] = [strip_tags(x) for x in ko_detail["passive"]["level"][min(ko_detail["passive"]["level"])]["name"]]
+        d["pname"] = [strip_tags(x) for x in effects.passive_levels(ko_detail)[0]["name"]]
         # 의식 3·5 의 스킬 레벨 +2 (옵티마이저 entriesForChar 와 같음). 원문에서 확인해 다르면 경고
         for m in ("3", "5"):
             t = strip_tags((ko_detail.get("talent") or {}).get(m, {}).get("desc", ""))
@@ -342,6 +341,10 @@ def main():
     print(f"에이전트 고유 효과 {nrule}개, 엔진 고유 효과 {nfx}개")
     for w in warn:
         print("경고:", w)
+    # 원문 수치 중 어떤 효과로도 읽히지 않은 것(새 문장 틀). 목록: py -I -X utf8 tests/effects_coverage.py
+    miss = [r for r in set(effects.coverage_from_cache(str(CACHE))) if r[0] == "놓친 후보"]
+    if miss:
+        print(f"경고: 효과로 읽히지 않은 원문 수치 {len(miss)}개 (tests/effects_coverage.py 로 목록 확인)")
 
 
 if __name__ == "__main__":
