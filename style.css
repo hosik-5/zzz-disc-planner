@@ -716,3 +716,14 @@ table.stats tr.rel td:first-child::before { content: ''; display: inline-block; 
 .drop-card h2 { font-size: 22px; font-weight: 900; }
 .tabcard .card-h::before { display: none; }
 .btn { white-space: nowrap; }
+
+/* 디스크 목록(분해 판단) */
+.pill.pbtn { cursor: pointer; }
+.pill.pbtn:hover { border-color: var(--accent); }
+.prow.dl { grid-template-columns: 34px 190px 1fr 80px 110px 100px; cursor: pointer; }
+.prow.dl.sub { background: rgba(0,0,0,.25); cursor: default; }
+.prow.dl .pr .dscore { font-size: 15px; }
+.dl-ex { margin: 0 0 6px 34px; padding-left: 10px; border-left: 2px solid var(--accent); display: flex; flex-direction: column; gap: 3px; }
+.dl-tag { display: inline-block; padding: 2px 6px; font-size: 11px; font-weight: 700; border: 1px solid var(--line); color: var(--sub); white-space: nowrap; }
+.dl-tag.good { border-color: #2f6b3a; color: #b6f0c0; background: rgba(47,107,58,.2); }
+.dl-tag.bad { border-color: #8a3030; color: #ffb3b3; background: rgba(138,48,48,.2); }
