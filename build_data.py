@@ -222,6 +222,32 @@ def wengine_from_nanoka(wid):
     }
 
 
+# 착용자 전용 상태가 조건인 엔진 효과("착용자가 [에테르 장막]을 발동" 등):
+# 일부 에이전트만 가진 용어면 fx["need"] 로 적고, 그 용어가 원문에 있는 에이전트의 d["terms"] 에 넣는다.
+# 기술 종류(SKILL_KINDS)·절반 이상 에이전트가 가진 용어와 엔진 자체 버프 이름(어느 에이전트에도 없음)은 조건으로 보지 않는다.
+# 모든 에이전트가 가진 기술 종류: 원문에 이름이 적히지 않은 에이전트가 있어도 조건으로 보지 않는다
+SKILL_KINDS = {"일반 공격", "대시 공격", "회피 반격", "특수 스킬", "강화 특수 스킬", "콤보 스킬", "궁극기",
+               "빠른 지원", "극한 지원", "지원 돌격", "지원 공격", "스킬 파훼", "극한 회피"}
+
+
+def gate_wearer_terms(chars, weps, kit_text):
+    has = lambda txt, t: "[" + t + "]" in txt or "[" + t + "·" in txt
+    for w in weps.values():
+        for x in w.get("fx", []):
+            for t in dict.fromkeys(re.findall(r"\[([^\]]+)\]", x["text"])):
+                n = sum(has(txt, t) for txt in kit_text.values())
+                if t in SKILL_KINDS or not (0 < n < len(kit_text) / 2):
+                    continue
+                if re.search(r"착용자(?:가|의) \[" + re.escape(t) + r"\]", x["text"]) or re.match(r"\[" + re.escape(t) + r"\] (?:발동|시전) 시", x["text"]):
+                    x["need"] = t
+                    for k, d in chars.items():
+                        if has(kit_text[k], t):
+                            d.setdefault("terms", [])
+                            if t not in d["terms"]:
+                                d["terms"].append(t)
+                    break
+
+
 def main():
     allstat = fetch_json(f"{GO}/stats/src/allStat_gen.json", "go_allStat_gen.json")
     char_ids = fetch_json(f"{GO}/dm/src/dm/character/characterIdMap.json", "go_charIdMap.json")
@@ -234,7 +260,7 @@ def main():
     nk_weap = fetch_json(f"{NK}/weapon.json", "nk_weapon.json")
     nk_disc = fetch_json(f"{NK}/equipment.json", "nk_equipment.json")
 
-    chars, added, warn = {}, [], []
+    chars, added, warn, kit_text = {}, [], [], {}
     for cid, info in nk_char.items():
         key = char_ids.get(cid) or name_to_key(info.get("en") or info.get("code"))
         if key in allstat["char"]:
@@ -253,6 +279,7 @@ def main():
         d["id"] = cid
         d["icon"] = info.get("icon", "")  # IconRoleNN (페이지에서 Circle/Select 변형으로 씀)
         ko_detail = fetch_json(f"{NK}/ko/character/{cid}.json", f"nk_char_ko_{cid}.json")
+        kit_text[key] = strip_tags(json.dumps(ko_detail, ensure_ascii=False))
         d["rules"] = effects.char_rules(key, ko_detail, warn)
         d["auto"] = effects.auto_effects(key, ko_detail, d["rules"], warn)
         d["skills"] = skill_mults(cid, ko_detail, warn)
@@ -288,6 +315,8 @@ def main():
         d["icon"] = info.get("icon", "")
         d["fx"] = effects.engine_effects(fetch_json(f"{NK}/ko/weapon/{wid}.json", f"nk_weap_ko_{wid}.json"))
         weps[key] = d
+
+    gate_wearer_terms(chars, weps, kit_text)
 
     discs = {}
     for did, info in nk_disc.items():

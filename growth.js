@@ -280,20 +280,20 @@ function openIzalki() {
     if ($('#izTg')) $('#izTg').onclick = () => {
       const st = settings();
       for (const t of izTargets(e)) if (t.min != null) st.targets[t.k] = String(STAT_BY[t.k].t === 'pct' ? +(t.min * 100).toFixed(1) : t.min);
-      st.stage = 'town'; saveSettings(); closeModal(); render(); toast('이잘키 목표를 목표 스탯에 넣었습니다(장비창 기준).');
+      st.stage = 'town'; saveSettings(); closeModal(); UI.tab = 'cond'; render(); flashTo(['#secTargets']); toast('이잘키 목표를 목표 스탯에 넣었습니다(장비창 기준).');
     };
     if ($('#izSet')) $('#izSet').onclick = () => {
       const st = settings();
       const all = (arr) => [...new Set(arr.flatMap(l => l.alts.map(a => a.key)).filter(Boolean))]; // 이잘키가 적은 세트 후보 모두
       Object.assign(st, setSel(all(e.set4), all(e.set2)));
       if (e.mains) for (const s of [4, 5, 6]) { const ks = e.mains[s].map(m => m.key).filter(Boolean); if (ks.length) st.mains[s] = [...new Set(ks)]; }
-      saveSettings(); closeModal(); render(); toast('이잘키 세트·주 스탯을 조건에 넣었습니다.');
+      saveSettings(); closeModal(); UI.tab = 'cond'; render(); flashTo(['#secSets', '#secMains']); toast('이잘키 세트·주 스탯을 조건에 넣었습니다.');
     };
     if ($('#izSub')) $('#izSub').onclick = () => {
       const st = settings(), def = defaultGrades(S.charKey), gr = {};
       for (const k of SUB_KEYS) gr[k] = def[k] === 2 ? 1 : def[k]; // 시트에 없는 것: 기본 유효 → 보조, 나머지는 기본값
       for (const u of e.subs || []) if (u.key) gr[u.key] = u.low ? 1 : 2;
-      st.grades = gr; saveSettings(); closeModal(); render(); toast('이잘키 유효 부옵을 점수 기준에 넣었습니다(후순위는 보조).');
+      st.grades = gr; saveSettings(); closeModal(); render(); flashTo(['#discCard']); toast('이잘키 유효 부옵을 점수 기준에 넣었습니다(후순위는 보조).');
     };
   };
   openModal(`${charName(S.charKey)} · 이잘키 세팅`, true);
@@ -303,5 +303,5 @@ function openIzalki() {
 function izApplySkillsFrom(e) {
   const b = baseGrowth();
   SKILL_CATS.forEach((k, i) => { S.skill[k] = clampInt(Math.max(b.skill[k], e.skills[i]), 1, SKILL_MAX); });
-  render(); toast('이잘키 목표보다 낮은 스킬을 목표 레벨로 올렸습니다. 성장 계산의 "불러온 값으로"로 되돌립니다.');
+  UI.btab = 'grow'; render(); flashTo(['#growthCard']); toast('이잘키 목표보다 낮은 스킬을 목표 레벨로 올렸습니다. 성장 계산의 "불러온 값으로"로 되돌립니다.');
 }

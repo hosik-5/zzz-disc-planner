@@ -307,7 +307,7 @@ function renderBuild() {
           ${rows}
         </table>
       </div>
-      <div class="card">
+      <div class="card" id="discCard">
         <div class="card-h" title="칸을 눌러 디스크 바꾸기">디스크<span class="spacer"></span><button class="btn small ghost" id="btnGrades">점수 기준</button></div>
         <div class="dlay">${discCards}</div>
       </div>
@@ -415,6 +415,15 @@ function vecKeyName(k) { const i = vecKey(k, charInfo().attribute); return i >= 
 
 /* ---------- 모달 ---------- */
 function openModal(title, wide) { UI.dlRedraw = null; $('#modalTitle').textContent = title; $('#modal').classList.remove('hidden'); $('#modal .modal-box').classList.toggle('wide', !!wide); }
+// 바뀐 곳으로 옮겨 테두리를 잠시 빛나게 한다(이잘키 넣기 버튼 등)
+function flashTo(sels) {
+  requestAnimationFrame(() => {
+    const els = sels.map(q => { const el = $(q); return el?.closest('.tabcard') || el; }).filter(Boolean); // 탭 안 카드는 바깥 상자를 빛나게
+    if (!els.length) return;
+    els[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+    for (const el of els) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2000); }
+  });
+}
 function closeModal() { UI.dlRedraw = null; $('#modal').classList.add('hidden'); }
 
 /* 디스크 한 칸 고르기 */
@@ -736,15 +745,15 @@ function renderSearch() {
           return `<optgroup label="이 캐릭터 추천">${rec.map(opt).join('')}</optgroup><optgroup label="그 외">${rest.map(opt).join('')}</optgroup>`;
         })()}</select>
       </section>
-      <section class="sec">
+      <section class="sec" id="secSets">
         <h3>디스크 세트</h3>
         ${setBtn()}
       </section>
-      <section class="sec">
+      <section class="sec" id="secMains">
         <h3>주 스탯</h3>
         ${[4, 5, 6].map(s => `<div class="mainrow"><span class="slotno sm">${s}</span><div class="chips">${mainChips(s)}</div></div>`).join('')}
       </section>
-      <section class="sec">
+      <section class="sec" id="secTargets">
         <h3>목표 스탯 <span class="muted">최소값</span><span class="spacer"></span>${stageSeg('stageB')}</h3>
         <div class="targets">
           ${statsShown.filter(s => isSet(s.k)).map(s => `<div class="trow">

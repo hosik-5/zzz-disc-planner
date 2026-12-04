@@ -685,7 +685,8 @@ function autoDst(x, ci) {
   const dst = x.stat === 'dmg_' ? 'elem_' : ELEM_DMG.has(x.stat) ? (x.stat === ci.attribute + '_dmg_' ? 'elem_' : null) : x.stat;
   const sp = x.spec, mine = ci.specialty;
   const why = x.why ? x.why : !dst || (x.attr && x.attr !== ci.attribute) ? '다른 속성이라 해당 없음'
-    : sp && (sp.startsWith('!') ? sp.slice(1) === mine : sp !== mine) ? '다른 특성 대상이라 해당 없음' : '';
+    : sp && (sp.startsWith('!') ? sp.slice(1) === mine : sp !== mine) ? '다른 특성 대상이라 해당 없음'
+    : x.need && !(ci.terms || []).includes(x.need) ? `이 에이전트에게 [${x.need}]이 없어 발동 안 함` : '';
   return { dst, why };
 }
 function autoFx(x, dst, val, conv) {
