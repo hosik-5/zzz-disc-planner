@@ -40,7 +40,7 @@
 | `tests/browser_check.mjs` | 헤드리스 크롬 점검: `node tests/browser_check.mjs <json> <캡처 폴더> [에이전트 키]` |
 | `tests/live_check.mjs` | 실시간 연결 점검(자동 불러오기, 갱신 뒤 계획·장착 변경 유지). 캡처를 `--replay <zcap> --serve`로 먼저 띄운다 |
 | `work/cache/` | 내려받은 원본 데이터 캐시(git 제외) |
-| `publish_github.py` | GitHub 공개본(플래너 + 실시간 캡처)을 `outputs/github`(별도 git 저장소, 원격 `hosik-5/zzz-disc-planner`, Pages 주소 https://hosik-5.github.io/zzz-disc-planner/)에 다시 만든다. 실행 뒤 그 폴더에서 `git add -A`·커밋·`git push`. 작업 공간 git에 등록된 파일만 복사한다 |
+| `publish_github.py` | GitHub 공개본(플래너 + 실시간 캡처)을 `outputs/github`(별도 git 저장소, 원격 `hosik-5/zzz-disc-planner`, Pages 주소 https://hosik-5.github.io/zzz-disc-planner/)에 다시 만든다. 실행 뒤 그 폴더에서 `git add -A`·커밋·`git push`. 작업 공간 git에 등록된 파일만 복사한다. 실시간 캡처 릴리즈 zip(`outputs/release/zzz-live-capture.zip`, 파이썬 embeddable 포함)도 만들고, push 뒤 `py -I -X utf8 publish_github.py --release`로 캡처 버전이 바뀐 경우에만 GitHub 릴리즈를 만든다(git 저장 인증 사용). 받기 주소: https://github.com/hosik-5/zzz-disc-planner/releases/latest/download/zzz-live-capture.zip |
 
 시트가 갱신되면 `build_izalki.py --refresh`로 다시 받는다.
 게임 업데이트로 새 에이전트·엔진·세트가 "수치 없는 항목"으로 뜨면 `build_data.py`의 `NANOKA_VERSION`을 올리고 `--refresh`로 다시 만든다. 새 디스크 세트의 2세트 스탯이 옵티마이저에 없으면 `EXTRA_2P`에 추가한다(빌드 출력에 "2세트 수치 없음"으로 표시됨).

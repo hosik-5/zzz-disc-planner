@@ -638,6 +638,7 @@ function openDiscList() {
   if (!S.raw) return;
   const ci = charInfo();
   const f = UI.dl || (UI.dl = { slot: 0, set: '', mode: 'all', subs: [], noEq: false, noLock: false, open: -1 });
+  f.mode = 'all'; f.open = -1; // 열 때마다 '전체'부터
   const draw = () => {
     const { dom, same } = discDominance(f.subs);
     const g = ci ? grades() : {};
@@ -667,7 +668,8 @@ function openDiscList() {
           <div class="seg" id="dlSlot">${[0, 1, 2, 3, 4, 5, 6].map(i => `<button data-v="${i}" class="${f.slot === i ? 'on' : ''}">${i || '모든 칸'}</button>`).join('')}</div>
           <div class="seg" id="dlMode">${[['all', '전체'], ['same', '중복'], ['dom', '상위호환']].map(([v, t]) => `<button data-v="${v}" class="${f.mode === v ? 'on' : ''}">${t}</button>`).join('')}</div>
         </div>
-        <div class="chips" id="dlSubs" title="고른 부옵만 비교 (안 고르면 모든 부옵)">${SUB_KEYS.map(k => `<button class="c ${f.subs.includes(k) ? 'on' : ''}" data-k="${k}">${subParts({ key: k, upgrades: 1 }, 'S').label}</button>`).join('')}${f.subs.length ? '<button class="c x" id="dlSubClr">초기화</button>' : ''}</div>
+        <div class="chips" id="dlSubs" title="고른 부옵만 비교 (안 고르면 모든 부옵)">${SUB_KEYS.map(k => `<button class="c ${f.subs.includes(k) ? 'on' : ''}" data-k="${k}">${subParts({ key: k, upgrades: 1 }, 'S').label}</button>`).join('')}</div>
+        <div class="row2"><button class="btn small dl-reset" id="dlSubClr" ${f.subs.length ? '' : 'disabled'}>↺ 부옵 선택 초기화</button><span class="muted small">${f.subs.length ? `고른 부옵 ${f.subs.length}개로 비교` : '부옵 미선택: 부옵이 완전히 같은 중복·완전한 상위호환만'}</span></div>
         <div class="row2">
           <label class="switch"><input type="checkbox" id="dlNoEq" ${f.noEq ? 'checked' : ''}><span></span>장착 중 제외</label>
           <label class="switch"><input type="checkbox" id="dlNoLock" ${f.noLock ? 'checked' : ''}><span></span>잠금 제외</label>
