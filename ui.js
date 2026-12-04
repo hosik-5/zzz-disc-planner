@@ -290,7 +290,7 @@ function renderBuild() {
           <div class="kpi"><span>${esc(objName(st.obj))}${objStage(st.obj) ? ' · ' + objStage(st.obj) : ''}</span><b>${fmtScore(st.obj, sc(plan))}</b>${changed ? `<em>${scDelta(st.obj, sc(plan), sc(cur))}</em>` : ''}</div>
           ${st.obj !== 'roll' ? `<div class="kpi"><span>유효 옵션 점수</span><b>${rollText(plan.roll.v, plan.roll.s)}</b>${changed ? `<em>${scDelta('roll', plan.f.roll, cur.f.roll)}</em>` : ''}</div>` : ''}
           ${tl.length ? `<div class="kpi ${metCount === tl.length ? 'okk' : 'ngk'}"><span>목표 달성</span><b>${metCount} / ${tl.length}</b></div>` : ''}
-          ${izKpi(town)}
+          ${izKpi()}
         </div>
       </div>
       ${engCore}

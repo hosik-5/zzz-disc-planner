@@ -175,16 +175,8 @@ function izCondText(o, x) {
   return `<span class="izc ${r === true ? 'ok' : r === false ? 'no' : 'q'}" title="${r === true ? '지금 계획에 해당' : r === false ? '지금 계획에 해당 안 함' : '자동 판정 불가(팀 구성 등)'}">${esc(o.cond.text)}</span>`;
 }
 // 스탯 표의 이잘키 칸
-function izKpi(town) {
-  const e = izEntry();
-  if (!IZ) return '';
-  if (!e) return `<button class="kpi izk off" id="izOpen" title="이잘키 세팅 보기"><span>이잘키 비교하기</span><b class="muted">${izTab() ? '시트에 없음' : '끔'}</b></button>`;
-  const tl = izTargets(e).filter(t => t.min != null);
-  const met = tl.filter(t => town[t.k] >= t.min - 1e-9).length;
-  const g = izGain(tl);
-  if (!tl.length) return `<button class="kpi izk off" id="izOpen" title="지금 계획으로는 이잘키 목표 줄의 조건을 판정할 수 없습니다. 눌러서 보기"><span>이잘키 비교하기</span><b class="warn">조건 확인</b></button>`;
-  return `<button class="kpi izk ${met === tl.length ? 'okk' : ''}" id="izOpen" title="눌러서 이잘키 ${esc(izTab())} 세팅 보기${g ? ` · 목표 스탯을 채우면 ${g.map(x => OBJ_LABEL(x.obj) + ' ' + pct1(x.r)).join(', ')}` : ''}">
-    <span>이잘키 비교하기</span><b>${met} / ${tl.length}</b>${g ? `<em><span class="up">${pct1(g.main.r)}</span></em>` : ''}</button>`;
+function izKpi() { // 위쪽 버튼: 눌러서 이잘키 세팅 비교 창
+  return IZ ? '<button class="btn izbtn" id="izOpen" title="이잘키 세팅 시트와 지금 계획 비교">이잘키 비교하기</button>' : '';
 }
 function izApplySkills() {
   const e = izEntry() || IZ_TABS.map(t => izEntry(t)).find(Boolean);

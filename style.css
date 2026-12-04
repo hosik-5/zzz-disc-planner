@@ -527,9 +527,6 @@ table.gtab td.r { text-align: right; white-space: nowrap; }
 .warn-chip { background: rgba(255,181,71,.12); border-color: #6b5222; color: var(--warn); cursor: pointer; }
 
 /* ---------- 이잘키 ---------- */
-.kpi.izk { cursor: pointer; text-align: left; color: inherit; }
-.kpi.izk:hover { border-color: var(--accent); }
-.kpi.izk.off b { font-size: 13px; }
 .linkbtn { border: 0; background: none; padding: 0; color: var(--muted); font-size: 11px; text-decoration: underline dotted; }
 .linkbtn:hover { color: var(--accent); }
 td.izc-td, th.izc-td { text-align: right; }
@@ -737,3 +734,5 @@ table.stats tr.rel td:first-child::before { content: ''; display: inline-block; 
 .dlf { display: flex; align-items: center; gap: 6px; min-height: 20px; }
 .dl-grp { padding: 8px; }
 .dl-grp.dom { border-left-color: #8a3030; }
+.kpis .izbtn { align-self: center; padding: 10px 16px; font-weight: 700; border-color: var(--accent); color: var(--accent); }
+.kpis .izbtn:hover { background: var(--accent); color: #000; }
