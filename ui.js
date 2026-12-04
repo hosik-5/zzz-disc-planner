@@ -137,7 +137,7 @@ const UI = { engMaxLv: true, tab: 'cond', attr: '', spec: '', q: '', onlyEq: fal
 function renderStatus(unknown) {
   if (unknown) S.unknown = unknown; else unknown = S.unknown || [];
   const d = S.raw, nEq = equipChangeCount();
-  $('#dataStatus').innerHTML = `<span class="pill">에이전트 <b>${d.characters.length}</b></span><span class="pill">엔진 <b>${S.weng.length}</b></span>` +
+  $('#dataStatus').innerHTML = `<span class="pill">에이전트 <b>${d.characters.length}</b></span><span class="pill">엔진 <b>${S.weng.length}</b></span><span class="pill">디스크 <b>${S.discs.length}</b></span>` +
     (unknown.length ? `<span class="pill bad" title="${esc(unknown.join(', '))}">수치 없는 항목 ${unknown.length}</span>` : '') +
     (nEq ? `<button class="pill eqp" id="btnEqReset" title="사이트에서 바꾼 장착을 버리고 불러온 JSON 그대로 되돌립니다">장착 변경 ${nEq}개 · 되돌리기</button>` : '');
   const b = $('#btnEqReset'); if (b) b.onclick = () => { if (confirm('사이트에서 바꾼 장착을 모두 버리고 불러온 JSON 그대로 되돌릴까요?')) resetEquip(); };
