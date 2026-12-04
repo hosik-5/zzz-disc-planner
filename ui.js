@@ -651,7 +651,7 @@ function openDiscList() {
       const subs = d.substats.map(s => { const p = subParts(s, d.rarity); return `<span class="g${f.subs.length ? (f.subs.includes(s.key) ? 2 : 0) : g[s.key] || 0}">${p.label}${pips(s.upgrades)} <b>${p.val}</b></span>`; }).join('');
       const r = ci ? discRoll(d, g) : null;
       const n = dom.get(d.idx)?.length || 0, m = same.get(d.idx)?.length || 0;
-      const tag = sub ? `<span class="dl-tag ${sub === 'dom' ? 'good' : ''}">${sub === 'dom' ? '상위' : '중복'}</span>` : n ? `<span class="dl-tag bad">상위호환 ${n}</span>` : m ? `<span class="dl-tag">중복 ${m}</span>` : '';
+      const tag = sub === 'grp' ? '' : sub ? `<span class="dl-tag ${sub === 'dom' ? 'good' : ''}">${sub === 'dom' ? '상위' : '중복'}</span>` : n ? `<span class="dl-tag bad">상위호환 ${n}</span>` : m ? `<span class="dl-tag">중복 ${m + 1}개</span>` : '';
       return `<div class="prow dl ${sub ? 'sub' : ''} ${f.open === d.idx && !sub ? 'cur' : ''}" ${sub ? '' : `data-id="${d.idx}" role="button"`} style="--sc:${setColor(d.setKey)}">
         ${setPic(d.setKey, 'set sm')}
         <div class="pm"><div class="dset">${esc(setName(d.setKey))} <span class="muted xs">${d.slotKey}번</span></div><div><b>${mainLabel(d.mainStatKey)}</b> <span class="muted xs">${d.rarity || 'S'} · Lv${d.level}${d.lock ? ' · 🔒' : ''}${d.trash ? ' · 버림' : ''}</span></div></div>
@@ -660,6 +660,17 @@ function openDiscList() {
         <div class="po">${d.location ? charPic(d.location, 'circle xs') + `<span class="xs">${esc(charName(d.location))}</span>` : ''}</div>
         <div class="pd">${tag}</div></div>`;
     };
+    // 중복 보기: 같은 디스크끼리 한 묶음으로(목록 순서대로 첫 디스크 기준)
+    const groups = [];
+    if (f.mode === 'same') {
+      const seen = new Set(), ord = new Map(list.map((d, i) => [d.idx, i]));
+      for (const d of list) {
+        if (seen.has(d.idx)) continue;
+        const mem = [d, ...same.get(d.idx)].sort((a, b) => (ord.get(a.idx) ?? 1e9) - (ord.get(b.idx) ?? 1e9));
+        mem.forEach(x => seen.add(x.idx));
+        groups.push(mem);
+      }
+    }
     const shown = list.slice(0, 300);
     $('#modalBody').innerHTML = `
       <div class="pick-filters">
@@ -673,10 +684,10 @@ function openDiscList() {
         <div class="row2">
           <label class="switch"><input type="checkbox" id="dlNoEq" ${f.noEq ? 'checked' : ''}><span></span>장착 중 제외</label>
           <label class="switch"><input type="checkbox" id="dlNoLock" ${f.noLock ? 'checked' : ''}><span></span>잠금 제외</label>
-          <span class="spacer"></span><span class="muted small">${list.length}개${list.length > shown.length ? ` · 앞 ${shown.length}개 표시` : ''}</span>
+          <span class="spacer"></span><span class="muted small">${f.mode === 'same' ? `${groups.length}묶음 · 디스크 ${groups.reduce((t, g) => t + g.length, 0)}개` : `${list.length}개${list.length > shown.length ? ` · 앞 ${shown.length}개 표시` : ''}`}</span>
         </div>
       </div>
-      <div class="plist">${shown.map(d => {
+      <div class="plist">${f.mode === 'same' ? groups.slice(0, 150).map(mem => `<div class="dl-grp"><div class="dl-gh"><span class="dl-tag">중복 ${mem.length}개</span></div>${mem.map(x => row(x, 'grp')).join('')}</div>`).join('') || '<div class="empty small">해당하는 디스크가 없습니다.</div>' : shown.map(d => {
         const ws = f.open === d.idx ? dom.get(d.idx) || [] : [];
         const sm = f.open === d.idx ? (same.get(d.idx) || []).filter(x => !ws.includes(x)) : [];
         return row(d) + (ws.length || sm.length ? `<div class="dl-ex">${ws.map(x => row(x, 'dom')).join('')}${sm.map(x => row(x, 'same')).join('')}</div>` : '');
