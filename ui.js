@@ -221,7 +221,7 @@ function landing() {
   return `<div class="landing">
     <div class="drop-card">
       <h2>캡처 JSON 불러오기</h2>
-      <p>ZOD 형식 JSON을 끌어다 놓거나 파일을 고르세요. 실시간 캡처를 켜 두면 자동으로 읽습니다.</p>
+      <p>ZOD 형식 JSON을 끌어다 놓거나 파일을 고르세요. <a href="https://github.com/hosik-5/zzz-disc-planner/releases/latest/download/zzz-live-capture.zip">실시간 캡처</a>를 켜 두면 자동으로 읽습니다.</p>
       <label class="btn primary lg">JSON 파일 고르기<input type="file" accept=".json,application/json" hidden id="landingFile"></label>
     </div></div>`;
 }
@@ -1000,7 +1000,7 @@ function showHelp() {
   $('#modalBody').innerHTML = `<div class="help">
     <h4>사용 순서</h4><ol>
       <li><b>JSON 불러오기</b>로 패킷 캡처 JSON(ZOD 형식)을 엽니다. 한 번 불러오면 다음에 열 때 자동으로 다시 읽습니다.</li>
-      <li><b>실시간</b>: 실시간 캡처(zzz-live-capture)를 켜 두면 게임에서 바뀐 디스크·엔진·에이전트를 몇 초 안에 자동으로 반영합니다. 짜 둔 계획과 사이트에서 바꾼 장착은 유지되고, 조합 찾기 결과는 지워집니다. 버튼을 눌러 끄고 켭니다.</li>
+      <li><b>실시간</b>: <a href="https://github.com/hosik-5/zzz-disc-planner/releases/latest/download/zzz-live-capture.zip">실시간 캡처</a>(받아서 압축을 풀고 run.bat 실행, 파이썬 설치 불필요)를 켜 두면 게임에서 바뀐 디스크·엔진·에이전트를 몇 초 안에 자동으로 반영합니다. 짜 둔 계획과 사이트에서 바꾼 장착은 유지되고, 조합 찾기 결과는 지워집니다. 버튼을 눌러 끄고 켭니다.</li>
       <li>위쪽 에이전트 버튼(또는 초상)을 눌러 에이전트를 고릅니다. 엔진 카드와 디스크 칸을 눌러 바꿔 볼 수 있습니다.</li>
       <li>오른쪽에서 목표 스탯·세트·주 스탯을 정하고 <b>조합 찾기</b>를 누릅니다. 결과 카드의 적용 버튼으로 가운데에서 지금 장착과 비교하고, 교체 버튼으로 장착합니다.</li></ol>
     <h4>장비창 / 전투 진입</h4><ul>

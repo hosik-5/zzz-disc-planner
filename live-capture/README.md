@@ -13,6 +13,8 @@
 - 디스크 플래너와 연결됨(플래너 README "실시간"). Windows 시작 때 자동 실행은 하지 않기로 함(2026-12-04 소유자).
 
 ## 사용법
+받기: GitHub 릴리즈의 [zzz-live-capture.zip](https://github.com/hosik-5/zzz-disc-planner/releases/latest/download/zzz-live-capture.zip)(파이썬 공식 embeddable 포함, 설치 불필요). 압축을 푼 폴더에서 아래대로 실행한다.
+
 1. `run.bat` 실행(관리자 권한을 요청한다). 창은 켜 둔다. 실행할 때마다 GitHub 공개본과 비교해 바뀐 프로그램 파일을 자동으로 받는다(받은 자료·결과·기록은 그대로).
 2. 게임에 로그인한다. 이미 로그인했으면 로그아웃 후 다시 로그인한다.
 3. 창에 "에이전트·디스크·엔진 N개 읽음"이 나오면 `outputs/zod.json`이 만들어진다. 이후 변경은 "변경 반영"으로 나온다.
@@ -25,7 +27,7 @@
 ## 구성
 | 파일 | 내용 |
 |---|---|
-| `update.py` | 자동 업데이트: 공개본 `live-capture/version.json`(버전·파일별 sha256, `publish_github.py`가 만듦)과 비교해 바뀐 파일만 받아 확인 뒤 교체. `version.json`이 없는 작업 공간 원본에서는 아무것도 안 함. `run.bat`은 실행 중 교체 위험이 있어 자동으로 바꾸지 않으므로 고치지 않는다 |
+| `update.py` | 자동 업데이트: 공개본 `live-capture/version.json`(버전·파일별 sha256, `publish_github.py`가 만듦)과 비교해 바뀐 파일만 받아 확인 뒤 교체. `version.json`이 없는 작업 공간 원본에서는 아무것도 안 함. `run.bat`은 실행 중 교체 위험이 있어 자동으로 바꾸지 않는다(고치면 릴리즈 zip을 다시 받아야 함). `run.bat`은 `python\python.exe`(릴리즈 zip)가 있으면 그것을, 없으면 설치된 `py`를 쓴다 |
 | `zzz_live_capture.py` | 실행·자료 저장·로컬 HTTP |
 | `zlc/capture.py` | raw socket 캡처(UDP 20501), `.zcap` 기록·재생 |
 | `zlc/kcp.py` | KCP 조각 조립(헤더 28바이트) |
