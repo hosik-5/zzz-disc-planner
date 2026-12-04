@@ -15,7 +15,7 @@
 ## 사용법
 받기: GitHub 릴리즈의 [zzz-live-capture.zip](https://github.com/hosik-5/zzz-disc-planner/releases/latest/download/zzz-live-capture.zip)(파이썬 공식 embeddable 포함, 설치 불필요). 압축을 푼 폴더에서 아래대로 실행한다.
 
-1. `run.bat` 실행(관리자 권한을 요청한다). 창은 켜 둔다. 실행할 때마다 GitHub 공개본과 비교해 바뀐 프로그램 파일을 자동으로 받는다(받은 자료·결과·기록은 그대로).
+1. `run.bat` 실행(관리자 권한을 요청한다). 창은 켜 둔다. 실행할 때마다 GitHub 공개본과 비교해 바뀐 프로그램·자료(`assets/`) 파일을 자동으로 받는다(결과·기록은 그대로). 그 밖에는 외부에서 아무것도 받지 않는다.
 2. 게임에 로그인한다. 이미 로그인했으면 로그아웃 후 다시 로그인한다.
 3. 창에 "에이전트·디스크·엔진 N개 읽음"이 나오면 `outputs/zod.json`이 만들어진다. 이후 변경은 "변경 반영"으로 나온다.
 
@@ -34,14 +34,14 @@
 | `zlc/crypto.py` | 초기·세션 XOR 패드(MT19937-64), .NET Random, RSA |
 | `zlc/session.py` | 로그인 감지·세션 키 도출·복호화·변경 알림 |
 | `zlc/account.py` | 계정 상태, ZOD 출력 |
-| `zlc/assets.py` | `datamine.json`·`nap.json`(원본 저장소), 이름 자료(static.nanoka.cc) 받기 |
+| `zlc/assets.py` | `assets/`의 `datamine.json`·`nap.json`(원본 저장소)·이름 자료(nanoka) 읽기. 사용자 PC는 받지 않고 배포본 것을 쓴다. 배포하는 사람만 패치 때 `py -I -X utf8 zzz_live_capture.py --refresh-assets`로 새로 받아 배포한다 |
 
-`assets/`(받은 자료), `outputs/`, `captures/`, `logs/`는 커밋하지 않는다.
+`assets/`(받은 자료, `publish_github.py`가 공개본에 복사), `outputs/`, `captures/`, `logs/`는 작업 공간 git에 커밋하지 않는다.
 
 ## 원리와 주의점
 - 세션 키 = 서버 키 ^ 클라이언트 키. 서버 키는 로그인 응답 안에 클라이언트 RSA 공개키로 암호화되어 온다. 클라이언트 키는 로그인 시각(초)으로 시드한 .NET Random이며, 서버 키 아래 32비트가 같은 기준의 시각이라 그 근처 몇십 개만 시험하면 된다.
 - 프로그램을 켜기 전에 로그인한 세션은 읽을 수 없다. 서버 키 위 32비트가 무작위이고 로그인 응답에만 있기 때문이다. 이때는 재로그인한다.
-- 게임 패치 뒤에는 원본 저장소가 `datamine.json`·`nap.json`을 갱신할 때까지 못 읽을 수 있다(실행 때 자동으로 받음). `captures/`의 기록으로 나중에 다시 해석할 수 있다.
+- 게임 패치 뒤에는 원본 저장소가 `datamine.json`·`nap.json`을 갱신할 때까지 못 읽을 수 있다(배포하는 사람이 `--refresh-assets` 뒤 배포). `captures/`의 기록으로 나중에 다시 해석할 수 있다.
 - `captures/*.zcap`에는 계정 정보가 담긴 원시 패킷이 있다. 밖으로 보내지 않는다. 최근 10개만 남긴다.
 - 변경 알림으로 들어온 에이전트·디스크·엔진은 통째로 교체한다.
 - 디스크 잠금·버림은 datamine.json에 없어 3.4 캡처로 실측한 디스크 필드 번호(5 = 잠금, 12 = 버림, 13 = 새로 얻음)를 `zlc/account.py`에 고정했다. 패치로 번호가 바뀌면 다시 찾아야 한다. 엔진 잠금은 아직 읽지 않는다(항상 false).

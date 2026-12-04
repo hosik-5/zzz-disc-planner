@@ -1,5 +1,6 @@
-"""패킷 번호·필드 자료(datamine.json, nap.json)와 이름 자료(nanoka) 받기·캐시.
-패킷 번호 자료는 원본 저장소(AleXu224/zzz_packet_capture)가 패치마다 갱신한다."""
+"""패킷 번호·필드 자료(datamine.json, nap.json)와 이름 자료(nanoka)를 assets/ 에서 읽는다.
+사용자 PC 는 외부에서 받지 않는다: assets/ 는 배포본(GitHub)에 들어 있고 update.py 로 갱신된다.
+배포하는 사람만 패치 때 `--refresh-assets` 로 원본 저장소(AleXu224/zzz_packet_capture)·nanoka 에서 새로 받아 배포한다."""
 import json
 import urllib.request
 from pathlib import Path
@@ -28,8 +29,8 @@ def _read(path: Path):
         return None
 
 
-def load(asset_dir: Path, log, offline=False):
-    """(datamine, nap 목록, nanoka) 를 돌려준다. 받기에 실패하면 캐시를 쓴다."""
+def load(asset_dir: Path, log, refresh=False):
+    """(datamine, nap 목록, nanoka) 를 돌려준다. refresh 면 먼저 새 판을 받는다(배포하는 사람용)."""
     asset_dir.mkdir(parents=True, exist_ok=True)
     p_manifest = asset_dir / "manifest.json"
     p_datamine = asset_dir / "datamine.json"
@@ -37,7 +38,7 @@ def load(asset_dir: Path, log, offline=False):
     p_nanoka = asset_dir / "nanokaData.json"
 
     local_ver = (_read(p_manifest) or {}).get("version")
-    if not offline:
+    if refresh:
         try:
             remote = _get_json(REPO_RAW + "manifest.json")
             need = remote.get("version") != local_ver or not p_datamine.exists() or not p_nap.exists()
@@ -68,5 +69,5 @@ def load(asset_dir: Path, log, offline=False):
 
     datamine, nap, nanoka = _read(p_datamine), _read(p_nap), _read(p_nanoka)
     if datamine is None or nap is None or nanoka is None:
-        raise RuntimeError(f"자료 파일이 없습니다: {asset_dir} (인터넷 연결 후 다시 실행)")
+        raise RuntimeError(f"자료 파일이 없습니다: {asset_dir} (배포본의 assets 폴더가 필요합니다. 릴리즈 zip을 다시 받으세요)")
     return datamine, nap, nanoka

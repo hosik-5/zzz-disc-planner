@@ -40,7 +40,7 @@
 | `tests/browser_check.mjs` | 헤드리스 크롬 점검: `node tests/browser_check.mjs <json> <캡처 폴더> [에이전트 키]` |
 | `tests/live_check.mjs` | 실시간 연결 점검(자동 불러오기, 갱신 뒤 계획·장착 변경 유지). 캡처를 `--replay <zcap> --serve`로 먼저 띄운다 |
 | `work/cache/` | 내려받은 원본 데이터 캐시(git 제외) |
-| `fetch_images.py` | 사이트가 쓰는 게임 이미지(에이전트·엔진·디스크 세트, 268개)를 `img/`에 받는다(있는 파일은 건너뜀). 받는 곳은 Enka(enka.network/ui/zzz, png, nanoka와 같은 파일명. static.nanoka.cc는 2026-12-04 전체 무응답). 사이트는 `img/*.png`를 먼저 읽고 없을 때만 Enka를 읽는다. `img/`는 git에 넣지 않고 `publish_github.py`가 공개본에 복사한다. 새 에이전트·엔진이 나오면 `build_data.py` 뒤에 실행 |
+| `fetch_images.py` | 사이트가 쓰는 게임 이미지(에이전트·엔진·디스크 세트, 268개)를 `img/`에 받는다(있는 파일은 건너뜀). 받는 곳은 Enka(enka.network/ui/zzz, png, nanoka와 같은 파일명. static.nanoka.cc는 2026-12-04 전체 무응답). 사이트는 `img/*.png`만 읽고 외부에서 이미지를 받지 않는다(없으면 글자 표시). `img/`는 git에 넣지 않고 `publish_github.py`가 공개본에 복사한다. 새 에이전트·엔진이 나오면 `build_data.py` 뒤에 실행 |
 | `publish_github.py` | GitHub 공개본(플래너 + 실시간 캡처)을 `outputs/github`(별도 git 저장소, 원격 `hosik-5/zzz-disc-planner`, Pages 주소 https://hosik-5.github.io/zzz-disc-planner/)에 다시 만든다. 실행 뒤 그 폴더에서 `git add -A`·커밋·`git push`. 작업 공간 git에 등록된 파일만 복사한다. 실시간 캡처 릴리즈 zip(`outputs/release/zzz-live-capture.zip`, 파이썬 embeddable 포함)도 만들고, push 뒤 `py -I -X utf8 publish_github.py --release`로 캡처 버전이 바뀐 경우에만 GitHub 릴리즈를 만든다(git 저장 인증 사용). 받기 주소: https://github.com/hosik-5/zzz-disc-planner/releases/latest/download/zzz-live-capture.zip |
 
 시트가 갱신되면 `build_izalki.py --refresh`로 다시 받는다.

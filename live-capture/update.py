@@ -2,7 +2,7 @@
 
 GitHub 공개본의 live-capture/version.json(버전, 파일별 sha256)과 비교해 바뀐 프로그램 파일만 받아 바꾼다.
 - 같은 폴더에 version.json 이 없으면(작업 공간 원본) 아무것도 하지 않는다.
-- run.bat(실행 중인 배치 파일), assets/·outputs/·captures/·logs/ 는 건드리지 않는다.
+- 프로그램과 assets/(패킷·이름 자료)를 받는다. run.bat(실행 중인 배치 파일), outputs/·captures/·logs/ 는 건드리지 않는다.
 - 받기·확인에 실패하면 지금 버전 그대로 실행한다(파일을 모두 받아 sha256 을 확인한 뒤에만 바꾼다).
 """
 import hashlib
@@ -15,7 +15,7 @@ from pathlib import Path
 URL = "https://raw.githubusercontent.com/hosik-5/zzz-disc-planner/main/live-capture/"
 HERE = Path(__file__).resolve().parent
 KEEP = {"run.bat", "version.json"}
-KEEP_DIRS = ("assets/", "outputs/", "captures/", "logs/")
+KEEP_DIRS = ("outputs/", "captures/", "logs/")
 
 
 def fetch(url: str) -> bytes:

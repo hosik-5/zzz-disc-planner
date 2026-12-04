@@ -3,18 +3,13 @@
 
 /* ---------- 이미지 ---------- */
 // 이미지는 내려받아 두지 않고 브라우저가 원본에서 바로 읽는다. 못 읽으면 글자(data-t)가 대신 보인다.
-const IMG_BASE = 'img/'; // fetch_images.py 로 받아 둔 이미지
-const IMG_REMOTE = 'https://enka.network/ui/zzz/'; // img/ 에 없을 때만(같은 파일명 png)
+const IMG_BASE = 'img/'; // fetch_images.py 로 받아 배포본에 넣은 이미지(외부에서 읽지 않음)
 function pic(name, cls, text, style = '') {
   const t = esc((text || '?').replace(/[「」\[\]]/g, '').slice(0, 1));
   return `<span class="pic ${cls}" data-t="${t}" style="${style}">${name ? `<img src="${IMG_BASE}${esc(name)}.png" alt="" loading="lazy" onerror="imgRetry(this)">` : ''}</span>`;
 }
-// img/ 에 없으면 원본 서버에서 한 번 읽고, 그것도 안 되면 글자(data-t)를 보인다
-function imgRetry(img) {
-  if (img.dataset.remote) { img.remove(); return; }
-  img.dataset.remote = 1;
-  img.src = IMG_REMOTE + img.src.split('/').pop().split('?')[0];
-}
+// img/ 에 없으면 글자(data-t)를 보인다
+function imgRetry(img) { img.remove(); }
 const charPic = (k, cls = 'circle', style = '') => pic((G.chars[k]?.icon || '').replace('IconRole', 'IconRoleCircle'), cls, charName(k), style);
 const charPortrait = (k) => pic((G.chars[k]?.icon || '').replace('IconRole', 'IconRoleSelect'), 'portrait', charName(k));
 const engPic = (k, cls = 'eng') => pic(G.wengines[k]?.icon, cls, engName(k));
@@ -637,7 +632,7 @@ function openDiscList() {
   if (!S.raw) return;
   const ci = charInfo();
   const f = UI.dl || (UI.dl = { slot: 0, set: '', mode: 'all', subs: [], noEq: false, noLock: false, open: -1 });
-  f.mode = 'all'; f.open = -1; // 열 때마다 '전체'부터
+  f.mode = 'all'; // 열 때마다 '전체'부터
   const draw = () => {
     const { dom, same } = discDominance(f.subs);
     const g = ci ? grades() : {};
@@ -646,21 +641,22 @@ function openDiscList() {
       && (!f.noEq || !d.location) && (!f.noLock || !d.lock))
       .sort((a, b) => setName(a.setKey).localeCompare(setName(b.setKey), 'ko') || a.slotKey - b.slotKey || a.mainStatKey.localeCompare(b.mainStatKey) || rollKey(b, g) - rollKey(a, g));
     const sets = [...new Set(S.discs.map(d => d.setKey))].sort((a, b) => setName(a).localeCompare(setName(b), 'ko'));
-    const row = (d, sub) => {
-      const subs = d.substats.map(s => { const p = subParts(s, d.rarity); return `<span class="g${f.subs.length ? (f.subs.includes(s.key) ? 2 : 0) : g[s.key] || 0}">${p.label}${pips(s.upgrades)} <b>${p.val}</b></span>`; }).join('');
+    // 디스크 한 장 = 가운데 디스크 칸과 같은 카드. tag: 오른쪽 아래 표시(상위호환·중복·상위·하위)
+    const card = (d, tag = '') => {
+      const subs = d.substats.map(s => { const p = subParts(s, d.rarity); return `<div class="g${f.subs.length ? (f.subs.includes(s.key) ? 2 : 0) : g[s.key] || 0}${upg(s)}"><span>${p.label}${pips(s.upgrades)}</span><span>${p.val}</span></div>`; }).join('');
       const r = ci ? discRoll(d, g) : null;
-      const n = dom.get(d.idx)?.length || 0, m = same.get(d.idx)?.length || 0;
-      const tag = sub === 'grp' ? '' : sub ? `<span class="dl-tag ${sub === 'dom' ? 'good' : ''}">${sub === 'dom' ? '상위' : '중복'}</span>` : n ? `<span class="dl-tag bad">상위호환 ${n}</span>` : m ? `<span class="dl-tag">중복 ${m + 1}개</span>` : '';
-      return `<div class="prow dl ${sub ? 'sub' : ''} ${f.open === d.idx && !sub ? 'cur' : ''}" ${sub ? '' : `data-id="${d.idx}" role="button"`} style="--sc:${setColor(d.setKey)}">
-        ${setPic(d.setKey, 'set sm')}
-        <div class="pm"><div class="dset">${esc(setName(d.setKey))} <span class="muted xs">${d.slotKey}번</span></div><div><b>${mainLabel(d.mainStatKey)}</b> <span class="muted xs">${d.rarity || 'S'} · Lv${d.level}${d.lock ? ' · 🔒' : ''}${d.trash ? ' · 버림' : ''}</span></div></div>
-        <div class="ps">${subs}</div>
-        <div class="pr">${r ? `<span class="dscore">${rollText(r.v, r.s)}</span>` : ''}</div>
-        <div class="po">${d.location ? charPic(d.location, 'circle xs') + `<span class="xs">${esc(charName(d.location))}</span>` : ''}</div>
-        <div class="pd">${tag}</div></div>`;
+      return `<div class="disc dlc" style="--sc:${setColor(d.setKey)}">
+        <div class="dh"><span class="dno">${d.slotKey}</span>${setPic(d.setKey, 'set dsock r' + (d.rarity || 'S'))}
+          <div class="dht"><div class="dset">${esc(setName(d.setKey))}</div><div class="muted xs">${d.rarity || 'S'} · Lv${d.level}${d.lock ? ' · 🔒' : ''}${d.trash ? ' · 버림' : ''}</div></div>${r ? `<span class="dscore">${rollText(r.v, r.s)}</span>` : ''}</div>
+        <div class="dmain"><span>${mainLabel(d.mainStatKey)}</span><b>${mainValText(d)}</b></div>
+        <div class="subs">${subs}</div>
+        <div class="dlf">${d.location ? `<span class="owner">${charPic(d.location, 'circle xs')}${esc(charName(d.location))}</span>` : ''}<span class="spacer"></span>${tag}</div></div>`;
     };
+    const tagOf = (d) => { const n = dom.get(d.idx)?.length || 0, m = same.get(d.idx)?.length || 0;
+      return n ? `<span class="dl-tag bad">상위호환 ${n}</span>` : m ? `<span class="dl-tag">중복 ${m + 1}개</span>` : ''; };
     // 중복 보기: 같은 디스크끼리 한 묶음으로(목록 순서대로 첫 디스크 기준)
     const groups = [];
+    if (f.mode === 'dom') for (const d of list) groups.push([d, ...dom.get(d.idx)]);
     if (f.mode === 'same') {
       const seen = new Set(), ord = new Map(list.map((d, i) => [d.idx, i]));
       for (const d of list) {
@@ -683,14 +679,12 @@ function openDiscList() {
         <div class="row2">
           <label class="switch"><input type="checkbox" id="dlNoEq" ${f.noEq ? 'checked' : ''}><span></span>장착 중 제외</label>
           <label class="switch"><input type="checkbox" id="dlNoLock" ${f.noLock ? 'checked' : ''}><span></span>잠금 제외</label>
-          <span class="spacer"></span><span class="muted small">${f.mode === 'same' ? `${groups.length}묶음 · 디스크 ${groups.reduce((t, g) => t + g.length, 0)}개` : `${list.length}개${list.length > shown.length ? ` · 앞 ${shown.length}개 표시` : ''}`}</span>
+          <span class="spacer"></span><span class="muted small">${f.mode === 'same' ? `${groups.length}묶음 · 디스크 ${groups.reduce((t, g) => t + g.length, 0)}개` : f.mode === 'dom' ? `상위호환 있는 디스크 ${groups.length}개` : `${list.length}개${list.length > shown.length ? ` · 앞 ${shown.length}개 표시` : ''}`}</span>
         </div>
       </div>
-      <div class="plist">${f.mode === 'same' ? groups.slice(0, 150).map(mem => `<div class="dl-grp"><div class="dl-gh"><span class="dl-tag">중복 ${mem.length}개</span></div>${mem.map(x => row(x, 'grp')).join('')}</div>`).join('') || '<div class="empty small">해당하는 디스크가 없습니다.</div>' : shown.map(d => {
-        const ws = f.open === d.idx ? dom.get(d.idx) || [] : [];
-        const sm = f.open === d.idx ? (same.get(d.idx) || []).filter(x => !ws.includes(x)) : [];
-        return row(d) + (ws.length || sm.length ? `<div class="dl-ex">${ws.map(x => row(x, 'dom')).join('')}${sm.map(x => row(x, 'same')).join('')}</div>` : '');
-      }).join('') || '<div class="empty small">해당하는 디스크가 없습니다.</div>'}</div>`;
+      <div class="dlgrid-wrap">${f.mode === 'all'
+        ? (shown.length ? `<div class="dlgrid">${shown.map(d => card(d, tagOf(d))).join('')}</div>` : '<div class="empty small">해당하는 디스크가 없습니다.</div>')
+        : groups.slice(0, 150).map(mem => `<div class="dl-grp ${f.mode}"><div class="dlgrid">${mem.map((x, i) => card(x, f.mode === 'same' ? '' : i ? '<span class="dl-tag good">상위</span>' : '<span class="dl-tag bad">하위</span>')).join('')}</div></div>`).join('') || '<div class="empty small">해당하는 디스크가 없습니다.</div>'}</div>`;
     const m = $('#modalBody');
     m.querySelectorAll('[data-set]').forEach(b => b.onclick = () => { f.set = b.dataset.set; draw(); });
     m.querySelectorAll('#dlSlot button').forEach(b => b.onclick = () => { f.slot = +b.dataset.v; draw(); });
@@ -699,7 +693,6 @@ function openDiscList() {
     const sc = $('#dlSubClr'); if (sc) sc.onclick = () => { f.subs = []; draw(); };
     $('#dlNoEq').onchange = (e) => { f.noEq = e.target.checked; draw(); };
     $('#dlNoLock').onchange = (e) => { f.noLock = e.target.checked; draw(); };
-    m.querySelectorAll('.prow.dl[data-id]').forEach(r => r.onclick = () => { f.open = f.open === +r.dataset.id ? -1 : +r.dataset.id; draw(); });
   };
   draw();
   openModal('디스크 목록', true);

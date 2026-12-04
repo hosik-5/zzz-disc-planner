@@ -731,3 +731,9 @@ table.stats tr.rel td:first-child::before { content: ''; display: inline-block; 
 .dl-grp { border: 1px solid var(--line); border-left: 3px solid #c9a23a; padding: 6px 6px 6px 8px; display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; }
 .dl-gh { display: flex; align-items: center; gap: 8px; }
 .prow.dl.grp { cursor: default; }
+.dlgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.disc.dlc { cursor: default; }
+.disc.dlc:hover { border-color: var(--line); }
+.dlf { display: flex; align-items: center; gap: 6px; min-height: 20px; }
+.dl-grp { padding: 8px; }
+.dl-grp.dom { border-left-color: #8a3030; }

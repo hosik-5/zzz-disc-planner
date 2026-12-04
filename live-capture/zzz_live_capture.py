@@ -61,11 +61,16 @@ def main():
     ap = argparse.ArgumentParser(description="젠존제 계정 데이터 실시간 캡처")
     ap.add_argument("--replay", type=Path, help="기록 파일(.zcap)을 다시 해석")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="로컬 HTTP 포트 (0이면 끔)")
-    ap.add_argument("--offline", action="store_true", help="자료를 받지 않고 캐시만 사용")
+    ap.add_argument("--refresh-assets", action="store_true", help="(배포하는 사람용) 패킷·이름 자료를 원본에서 새로 받아 assets/ 에 저장하고 끝낸다")
     ap.add_argument("--no-record", action="store_true", help="원시 패킷 기록 끄기")
     ap.add_argument("--serve", action="store_true", help="--replay 뒤 로컬 HTTP를 계속 연다(시험용)")
     ap.add_argument("--out", type=Path, default=BASE / "outputs" / "zod.json")
     args = ap.parse_args()
+
+    if args.refresh_assets:
+        assets.load(BASE / "assets", print, refresh=True)
+        print("assets 갱신 끝. 배포하면 사용자에게 반영됩니다.")
+        return 0
 
     if not args.replay and not is_admin():
         if relaunch_as_admin():
@@ -81,7 +86,7 @@ def main():
 
     log = Logger(BASE / "logs" / "zlc.log")
     debug = Logger(BASE / "logs" / "sync_debug.log", echo=False)
-    datamine, nap, nanoka = assets.load(BASE / "assets", log, offline=args.offline)
+    datamine, nap, nanoka = assets.load(BASE / "assets", log)
 
     account = Account()
     proc = Processor(datamine, nap, account, log, debug_log=debug)
