@@ -3,18 +3,17 @@
 
 /* ---------- 이미지 ---------- */
 // 이미지는 내려받아 두지 않고 브라우저가 원본에서 바로 읽는다. 못 읽으면 글자(data-t)가 대신 보인다.
-const IMG_BASE = 'https://static.nanoka.cc/assets/zzz/';
+const IMG_BASE = 'img/'; // fetch_images.py 로 받아 둔 이미지
+const IMG_REMOTE = 'https://enka.network/ui/zzz/'; // img/ 에 없을 때만(같은 파일명 png)
 function pic(name, cls, text, style = '') {
   const t = esc((text || '?').replace(/[「」\[\]]/g, '').slice(0, 1));
-  return `<span class="pic ${cls}" data-t="${t}" style="${style}">${name ? `<img src="${IMG_BASE}${esc(name)}.webp" alt="" loading="lazy" onerror="imgRetry(this)">` : ''}</span>`;
+  return `<span class="pic ${cls}" data-t="${t}" style="${style}">${name ? `<img src="${IMG_BASE}${esc(name)}.png" alt="" loading="lazy" onerror="imgRetry(this)">` : ''}</span>`;
 }
-// 한꺼번에 많이 읽을 때 일부 요청이 실패할 수 있어 두 번까지 다시 읽는다
+// img/ 에 없으면 원본 서버에서 한 번 읽고, 그것도 안 되면 글자(data-t)를 보인다
 function imgRetry(img) {
-  const n = +(img.dataset.retry || 0);
-  if (n >= 2) { img.remove(); return; }
-  img.dataset.retry = n + 1;
-  const src = img.src.split('?')[0];
-  setTimeout(() => { img.src = src + '?r=' + (n + 1); }, 700 * (n + 1));
+  if (img.dataset.remote) { img.remove(); return; }
+  img.dataset.remote = 1;
+  img.src = IMG_REMOTE + img.src.split('/').pop().split('?')[0];
 }
 const charPic = (k, cls = 'circle', style = '') => pic((G.chars[k]?.icon || '').replace('IconRole', 'IconRoleCircle'), cls, charName(k), style);
 const charPortrait = (k) => pic((G.chars[k]?.icon || '').replace('IconRole', 'IconRoleSelect'), 'portrait', charName(k));
@@ -1007,43 +1006,6 @@ function openCompare() {
   openModal('후보 비교', true);
 }
 
-/* ---------- 도움말 ---------- */
-function showHelp() {
-  openModal('도움말');
-  $('#modalBody').innerHTML = `<div class="help">
-    <h4>사용 순서</h4><ol>
-      <li><b>JSON 불러오기</b>로 패킷 캡처 JSON(ZOD 형식)을 엽니다. 한 번 불러오면 다음에 열 때 자동으로 다시 읽습니다.</li>
-      <li><b>실시간</b>: <a href="https://github.com/hosik-5/zzz-disc-planner/releases/latest/download/zzz-live-capture.zip">실시간 캡처</a>(받아서 압축을 풀고 run.bat 실행, 파이썬 설치 불필요)를 켜 두면 게임에서 바뀐 디스크·엔진·에이전트를 몇 초 안에 자동으로 반영합니다. 짜 둔 계획과 사이트에서 바꾼 장착은 유지되고, 조합 찾기 결과는 지워집니다. 버튼을 눌러 끄고 켭니다.</li>
-      <li>위쪽 에이전트 버튼(또는 초상)을 눌러 에이전트를 고릅니다. 엔진 카드와 디스크 칸을 눌러 바꿔 볼 수 있습니다.</li>
-      <li>오른쪽에서 목표 스탯·세트·주 스탯을 정하고 <b>조합 찾기</b>를 누릅니다. 결과 카드의 적용 버튼으로 가운데에서 지금 장착과 비교하고, 교체 버튼으로 장착합니다.</li></ol>
-    <h4>장비창 / 전투 진입</h4><ul>
-      <li><b>장비창</b>: 게임 장비창에 보이는 값입니다. 선브링어의 "초기 치명타 피해 1%당 초기 치명타 확률 0.35%"처럼 초기 스탯을 바꾸는 효과가 여기 들어갑니다.</li>
-      <li><b>전투 진입</b>: 장비창 값에 W-엔진 고유 효과, 교전 진입 효과(선브링어 [백야] 등), 켠 조건부 효과, 직접 넣은 전투 버프를 더한 값입니다.</li>
-      <li>목표 스탯과 정렬 기준은 선택한 쪽 값으로 계산합니다. 가운데 표와 오른쪽 목표 위의 전환 버튼은 같은 설정입니다.</li>
-      <li>고유 효과는 원문에서 수치를 읽어 핵심 스킬 단계·돌파·잠재력·엔진 재련 단계에 맞춥니다. 핵심 패시브·추가 능력·돌파·잠재력의 스탯·피해 증가·방어 무시·속성 저항 무시와 적 약화(방어력·저항 감소, 받는 피해 증가)는 자동으로 뽑아 넣습니다. 조건부·특정 기술 한정 효과도 모두 켜서 계산하고(스택형은 최대 스택, 스탯 비례는 지금 스탯으로 환산), 고유 효과 탭에서 끌 수 있습니다.  장비창·전투 구분은 ZZZ 옵티마이저와 같고, "단계 미확인"이라고 적힌 효과는 옵티마이저에도 없어 확인하지 못한 것입니다.</li></ul>
-    <h4>성장 계산</h4><ul>
-      <li>레벨·핵심 스킬·돌파·잠재력(있는 에이전트만)·스킬 레벨(돌파 보너스 뺀 값)을 바꾸면 페이지 전체가 그 값으로 계산되고, 카드에 불러온 값 대비 스킬별 타격 피해, 스탯·버프 기준 피해, 핵심 패시브 수치 변화가 보입니다. 디스크·엔진은 지금 계획 그대로입니다.</li>
-      <li>스킬 배율은 게임 원문 표의 레벨별 값이고, 3돌파·5돌파에서 스킬 레벨이 각각 +2 됩니다. 타격 피해 변화 = 배율 비 × 스탯·버프 비이고, 특정 기술에만 붙는 효과는 그 기술 타격에만 곱합니다.</li>
-      <li>타격 횟수(로테이션)는 알 수 없어 전체 딜 합이나 딜 지분은 계산하지 않습니다.</li></ul>
-    <h4>이잘키 세팅</h4><ul>
-      <li>스탯 표의 "이잘키" 열과 위쪽 지표는 이잘키 시트의 목표(장비창 기준)입니다. 조건이 붙은 줄(5번 주옵 공퍼, 전엔 등)은 지금 계획에 맞는 줄을 고르고, 팀 구성처럼 판정할 수 없으면 "?"로 둡니다.</li>
-      <li>지표를 누르면 탭(세팅·응애·악귀)과 전체 내용, 목표·세트·주 스탯·유효 부옵을 조건에 넣는 버튼이 있습니다. 표시를 끌 수도 있습니다.</li></ul>
-    <h4>결과 순서</h4><ul>
-      <li>목표를 모두 채우는 조합 중 정렬 기준이 큰 순서로 최대 30개를 보여 줍니다. 없으면 목표에 가장 가까운 조합을 보여 줍니다.</li>
-      <li>같은 칸·같은 세트에서 목표·정렬 기준 스탯이 모두 같거나 낮은 디스크는 후보에서 빼므로 같은 값의 하위 호환 조합은 나오지 않습니다.</li>
-      <li><b>공격·예리·속성 이상·관입 피해</b>: 배율 100% 공격 한 번의 평균 피해입니다. 디스크·엔진·세트를 바꿔도 스킬 배율은 그대로라, 이 값의 차이 %가 곧 전체 피해 차이 %입니다(디스크 비교용). 스킬 레벨은 배율을 바꾸므로 여기에 나오지 않고 성장 계산의 스킬별 타격 피해에 나옵니다. 특정 기술에만 붙는 효과도 여기에는 넣지 않고 그 기술 타격에만 넣습니다. 속성 이상은 속성 이상 배율 100%, 단조는 예리 피해, 명파는 관입 피해 기준입니다. HP 등은 들어가지 않습니다. 지켜야 할 스탯은 목표로 넣으세요.</li>
-      <li><b>세트 비교</b> 탭: 4세트를 하나씩 고정하고(2세트는 자유) 지금 목표·디스크 범위에서 정렬 기준 1위 조합을 찾아 세트끼리 비교합니다. 4세트 효과 칩을 눌러 조건부 효과(불지옥 메탈 연소 시 등)를 켜고 끌 수 있습니다. 줄 그은 칩은 계산에 넣지 못한 효과입니다.</li>
-      <li><b>엔진 비교</b> 탭: 같은 특성 엔진마다 지금 디스크 그대로 끼웠을 때와, 그 엔진에 맞춰 디스크를 다시 찾았을 때(4세트 고정)의 값을 지금 엔진과 비교합니다. 키우지 않은 보유 엔진은 기본으로 Lv60·돌파 5로 가정합니다.</li>
-      <li><b>후보 비교</b>: 결과 카드를 눌러 최대 4개를 고르고(노란 테두리) "비교"를 누르면 지금 장착과 나란히 점수·스탯·디스크를 비교합니다. 왼쪽 위 <b>장착 비교</b> 버튼으로 지금 장착 열을 끄면 후보끼리만 봅니다. 카드의 <b>적용</b>은 그 조합을 가운데에 놓아 지금 장착과 비교하고, <b>교체</b>는 그 조합으로 장착합니다(확인 창이 뜸).</li>
-      <li><b>이 계획으로 장착</b>: 가운데에서 직접 바꾸거나 세트·엔진 비교에서 적용한 계획을(결과 카드는 교체 버튼) 사이트 안의 "지금 장착"으로 바꿉니다. 게임 장비는 바뀌지 않습니다. 위쪽 "장착 변경 · 되돌리기"로 불러온 JSON 상태로 돌립니다.</li>
-      <li><b>유효 옵션 점수</b>: 유효 부옵의 강화 횟수 합(처음 붙은 1회 포함) + 보조 부옵 횟수입니다. 디스크 카드의 "점수 기준"에서 에이전트마다 부옵별 유효·보조·제외를 바꿀 수 있고, 정렬 기준으로도 고를 수 있습니다(같은 점수면 보조가 많은 순).</li></ul>
-    <h4>계산하지 않는 것</h4><ul>
-      <li>스택형 세트 4개 효과, 스택·조건이 복잡한 엔진 효과, 파티원에게 주는 버프. 필요하면 "전투 버프"에 넣으세요.</li>
-      <li>스킬 한정 피해 보너스, 잠재력(캡처에 없음), 핵심 패시브의 피해·버프 수치(원문 수치 변화만 표시).</li>
-      <li>15레벨 미만 디스크의 주 스탯은 선형 근사값입니다. 이미지는 인터넷(static.nanoka.cc)에서 바로 읽습니다.</li></ul>
-  </div>`;
-}
-
 /* ---------- 실시간 캡처 연결 (zzz-live-capture 의 http://127.0.0.1:8772) ---------- */
 const LIVE_URL = 'http://127.0.0.1:8772';
 const LIVE = { on: localStorage.getItem('zdp_live') !== 'off', ok: false, st: null, tag: localStorage.getItem('zdp_live_tag') || '', busy: false };
@@ -1107,7 +1069,6 @@ function init() {
   $('#modalClose').onclick = closeModal;
   $('#modal').onclick = (e) => { if (e.target.id === 'modal') closeModal(); };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
-  $('#helpBtn').onclick = showHelp;
   let dragN = 0;
   window.addEventListener('dragenter', (e) => { e.preventDefault(); dragN++; $('#dropHint').classList.remove('hidden'); });
   window.addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('#dropHint').classList.add('hidden'); } });

@@ -379,8 +379,6 @@ details.buffs summary { cursor: pointer; font-weight: 700; }
 .spick button:hover { border-color: var(--sc, var(--accent)); color: var(--text); }
 .spick button.on { background: var(--accent); border-color: var(--accent); color: #000; }
 .scard .sd4 { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.help { line-height: 1.7; }
-.help h4 { margin: 14px 0 4px; color: var(--accent); }
 
 .drop-hint { position: fixed; inset: 10px; border: 3px dashed var(--accent); border-radius: 0; z-index: 30; display: flex; align-items: center; justify-content: center; font-size: 26px; background: rgba(12,14,18,.88); }
 .drop-hint.hidden { display: none; }
