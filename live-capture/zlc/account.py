@@ -13,6 +13,10 @@ STAT_MAP = {
     31803: "electric_dmg_", 31903: "ether_dmg_", 32303: "wind_dmg_",
 }
 RARITY_KEY = {3: "B", 4: "A", 5: "S"}
+# 디스크 잠금·버림 필드. datamine.json 에 없어 3.4 캡처로 실측했다(5 = 잠금, 12 = 버림, 13 = 새로 얻음).
+# 필드 번호는 패치 때 바뀔 수 있다. 바뀌면 로그 sync 의 디스크 필드를 다시 확인한다.
+DISC_LOCK_FIELD = 5
+DISC_TRASH_FIELD = 12
 
 
 def zod_key(name: str) -> str:
@@ -62,8 +66,13 @@ class Decoder:
 
     def disc(self, fields):
         di = self.dm["discInfo"]
-        d = {"uid": 0, "id": 0, "level": 0, "mainStat": None, "subStats": []}
+        d = {"uid": 0, "id": 0, "level": 0, "mainStat": None, "subStats": [], "lock": False, "trash": False}
         d.update(self._pick(fields, {k: di[k] for k in ("uid", "id", "level")}))
+        for num, wt, v in fields:
+            if wt == 0 and num == DISC_LOCK_FIELD:
+                d["lock"] = v == 1
+            elif wt == 0 and num == DISC_TRASH_FIELD:
+                d["trash"] = v == 1
         for num, wt, v in fields:
             if wt != 2:
                 continue
@@ -169,7 +178,7 @@ class Account:
             out_discs.append({
                 "setKey": zod_key(set_name), "slotKey": str(d["id"] % 10), "level": d["level"],
                 "rarity": RARITY_KEY[rarity], "mainStatKey": STAT_MAP.get(main["key"], ""),
-                "location": disc_loc.get(d["uid"], ""), "lock": False, "trash": False, "substats": subs,
+                "location": disc_loc.get(d["uid"], ""), "lock": d.get("lock", False), "trash": d.get("trash", False), "substats": subs,
                 "id": f"zzz_disc_{d['uid']}",  # ZOD 밖 추가 키: 플래너가 갱신 사이 같은 디스크를 찾는 데 쓴다
             })
 

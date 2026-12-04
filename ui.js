@@ -606,40 +606,29 @@ function openSetPicker() {
 }
 
 /* ---------- 디스크 목록: 분해해도 되는 디스크 찾기 ----------
- * 상위호환: 같은 세트·칸·주 스탯에서, 이 디스크의 부옵(부옵을 고르면 고른 부옵만)을 모두 같거나 높은 수치로 가진 디스크가 있다.
- *   강화가 덜 된 디스크는 남은 강화가 전부 그 부옵에 붙는다고 보고 비교한다(그래도 지면 확실히 하위). 부옵 3개인 강화 전 디스크는 판정하지 않는다.
- * 중복: 같은 세트·칸·주 스탯에 부옵 종류(부옵을 고르면 고른 부옵 중 가진 것)까지 같은 디스크가 여럿.
+ * 같은 세트·칸·주 스탯·등급끼리, 고른 부옵(안 고르면 모든 부옵)의 강화 수치로만 비교한다.
+ * 중복: 고른 부옵 중 가진 부옵이 같고 강화 수치도 모두 같다.
+ * 상위호환: 다른 디스크가 이 디스크의 고른 부옵을 모두 가지고, 강화 수치가 모두 같거나 높으며 하나 이상 높다.
  */
-const RAR_RANK = { S: 3, A: 2, B: 1 };
 function discDominance(pick = []) {
   const sel = pick.length ? new Set(pick) : null;
   const groups = {};
-  for (const d of S.discs) (groups[`${d.setKey}|${d.slotKey}|${d.mainStatKey}`] ||= []).push(d);
+  for (const d of S.discs) (groups[`${d.setKey}|${d.slotKey}|${d.mainStatKey}|${d.rarity || 'S'}`] ||= []).push(d);
   const dom = new Map(), same = new Map();
+  const subsOf = (d) => d.substats.filter(s => !sel || sel.has(s.key));
   const up = (d, k) => d.substats.find(s => s.key === k)?.upgrades || 0;
-  const base = (d, k) => SUB_BASE[d.rarity || 'S'][k] || 0;
-  const rem = (d) => Math.floor(DISC_MAX_LV[d.rarity || 'S'] / 3) - Math.floor(d.level / 3);
-  const beats = (b, a) => { // b 가 a 의 확실한 상위호환인가
-    if ((RAR_RANK[b.rarity || 'S'] || 0) < (RAR_RANK[a.rarity || 'S'] || 0) || a.substats.length < 4) return false;
-    const keys = a.substats.map(s => s.key).filter(k => !sel || sel.has(k));
-    const ra = rem(a); let gt = false;
-    for (const k of keys) {
-      const vb = up(b, k) * base(b, k), va = (up(a, k) + ra) * base(a, k);
-      if (vb < va - 1e-9) return false;
-      if (vb > va + 1e-9) gt = true;
-    }
-    if (gt) return true;
-    if (rem(b) !== ra) return rem(b) > ra; // 같으면 강화가 남은 쪽이 위
-    const pri = (d) => (d.lock ? 4 : 0) + (d.location ? 2 : 0); // 완전히 같으면 잠금·장착 중인 쪽을 남김
-    return pri(b) !== pri(a) ? pri(b) > pri(a) : b.idx < a.idx;
+  const beats = (b, a) => { // b 가 a 의 상위호환인가
+    let gt = false;
+    for (const s of subsOf(a)) { const u = up(b, s.key); if (u < s.upgrades) return false; if (u > s.upgrades) gt = true; }
+    if (!gt) for (const s of subsOf(b)) if (!up(a, s.key)) { gt = true; break; } // a 에 없는 고른 부옵을 b 가 더 가짐
+    return gt;
   };
+  const sig = (d) => subsOf(d).map(s => s.key + ':' + s.upgrades).sort().join();
   for (const arr of Object.values(groups)) {
     for (const a of arr) {
       const ws = arr.filter(b => b !== a && beats(b, a));
       if (ws.length) dom.set(a.idx, ws);
-      const sigOf = (d) => d.substats.map(s => s.key).filter(k => !sel || sel.has(k)).sort().join();
-      const sig = sigOf(a);
-      const sm = arr.filter(b => b !== a && sigOf(b) === sig);
+      const sa = sig(a), sm = arr.filter(b => b !== a && sig(b) === sa);
       if (sm.length) same.set(a.idx, sm);
     }
   }
@@ -678,7 +667,7 @@ function openDiscList() {
           <div class="seg" id="dlSlot">${[0, 1, 2, 3, 4, 5, 6].map(i => `<button data-v="${i}" class="${f.slot === i ? 'on' : ''}">${i || '모든 칸'}</button>`).join('')}</div>
           <div class="seg" id="dlMode">${[['all', '전체'], ['same', '중복'], ['dom', '상위호환']].map(([v, t]) => `<button data-v="${v}" class="${f.mode === v ? 'on' : ''}">${t}</button>`).join('')}</div>
         </div>
-        <div class="chips" id="dlSubs" title="고른 부옵만 비교 (안 고르면 모든 부옵)">${SUB_KEYS.map(k => `<button class="c ${f.subs.includes(k) ? 'on' : ''}" data-k="${k}">${subParts({ key: k, upgrades: 1 }, 'S').label}</button>`).join('')}${f.subs.length ? '<button class="c x" id="dlSubClr">✕ 모든 부옵</button>' : ''}</div>
+        <div class="chips" id="dlSubs" title="고른 부옵만 비교 (안 고르면 모든 부옵)">${SUB_KEYS.map(k => `<button class="c ${f.subs.includes(k) ? 'on' : ''}" data-k="${k}">${subParts({ key: k, upgrades: 1 }, 'S').label}</button>`).join('')}${f.subs.length ? '<button class="c x" id="dlSubClr">초기화</button>' : ''}</div>
         <div class="row2">
           <label class="switch"><input type="checkbox" id="dlNoEq" ${f.noEq ? 'checked' : ''}><span></span>장착 중 제외</label>
           <label class="switch"><input type="checkbox" id="dlNoLock" ${f.noLock ? 'checked' : ''}><span></span>잠금 제외</label>
