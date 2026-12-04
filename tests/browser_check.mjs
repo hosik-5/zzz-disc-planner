@@ -150,10 +150,9 @@ try {
   console.log('세트 여러 개:', JSON.stringify(multi), JSON.stringify(mgot.slice(0, 5)), '세트 쌍별 탐색 합친 30개 일치:', JSON.stringify(mgot) === JSON.stringify(pairs) ? '예' : '아니오 ' + JSON.stringify(pairs.slice(0, 5)));
   await ev(`Object.assign(settings(), setSel([], []))`);
 
-  // 조건 없는(세트 제한 없음) 탐색 시간
+  // 세트를 하나도 고르지 않으면 찾지 않고 고르라는 안내만 띄운다(모든 디스크 조합은 수 분 걸림)
   await ev(`(() => { const st = settings(); Object.assign(st, setSel([], [])); st.others=false; st.targets = {crit_:'70', crit_dmg_:'140'}; renderSearch(); startSearch(); })()`);
-  await waitFor(`!S.running`, 300000);
-  console.log('세트 제한 없음:', await ev(`S.runInfo`));
+  console.log('세트 미선택 안내:', await ev(`!S.running && [...document.querySelectorAll('.toast')].some(t => t.textContent.includes('디스크 세트')) ? '예' : '아니오'`));
   await sleep(3000); await shot('3_free.png');
   console.log('결과 화면 이미지 실패:', await ev(`[...document.querySelectorAll('.pic')].filter(p => !p.querySelector('img') && !p.classList.contains('none')).length`));
   // 후보 비교: 결과 1·2·5위를 골라 비교 창
@@ -177,7 +176,7 @@ try {
   await ev(`closeModal(); openSetPicker(4)`); await sleep(1500); await shot('7_sets.png');
   console.log('세트 이미지 실패:', await ev(`[...document.querySelectorAll('#modalBody .pic')].filter(p => !p.querySelector('img') && !p.classList.contains('none')).length`));
   await ev(`closeModal(); openGrades()`); await sleep(300); await shot('8_grades.png');
-  await ev(`closeModal(); showHelp()`); await sleep(200); await shot('5_help.png');
+  await ev(`closeModal()`);
   console.log('콘솔 오류:', errors.length ? errors : '없음');
 } finally {
   chrome.kill(); await sleep(300); try { rmSync(profile, { recursive: true, force: true }); } catch { /* 무시 */ }

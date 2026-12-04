@@ -722,7 +722,7 @@ function renderSearch() {
     const [l4, l2] = setLists(st);
     const one = (w, l) => l.length ? `<span class="sone"><span class="xs muted">${w}세트</span>${l.map(k => `<span class="sitem">${setPic(k, 'set sm')}<b>${esc(setName(k))}</b></span>`).join('')}</span>` : '';
     const body = one(4, l4) + one(2, l2);
-    return `<button class="setbtn ${body ? 'on' : ''}" id="setPick">${body || '<span class="pic set sm none" data-t="+"></span><b>제한 없음</b>'}</button>`;
+    return `<button class="setbtn ${body ? 'on' : ''}" id="setPick">${body || '<span class="pic set sm none" data-t="+"></span><b>세트 선택</b>'}</button>`;
   };
   const mainChips = (slot) => SLOT_MAINS[slot].filter(k => k !== 'elem' || MAIN_MAX[elemKey]).map(k => {
     const key = k === 'elem' ? elemKey : k;

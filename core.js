@@ -914,6 +914,9 @@ function prepareJob(pin, pre) {
 }
 function startSearch() {
   if (!charInfo() || S.running) return;
+  // 세트를 하나도 고르지 않으면 모든 디스크 조합이라 수 분 걸린다: 찾지 않고 고르게 한다
+  const [l4, l2] = setLists();
+  if (!l4.length && !l2.length) { toast('디스크 세트(4세트 또는 2세트)를 하나 이상 골라 주세요.'); return; }
   const pj = prepareJob();
   if (pj.err) { toast(pj.err); return; }
   const job = pj.job, targets = job.targets;
