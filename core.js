@@ -792,6 +792,9 @@ function autoFxX(r, dst, val, conv, mind) {
   return xt && dst && val > 0 ? [...base, { dst, src: xt.src, srcTown: false, ratio: xt.per * m, thr: xt.thr, cap: xt.cap * m }] : base;
 }
 function autoFx(x, dst, val, conv) {
+  return autoFx0(x, dst, val, conv).map(e => x.stat === 'dmg_' ? { ...e, lbl: '피해 증가' } : e); // 표시용 이름: 모든 피해 증가는 속성 피해 보너스와 같은 칸에 합산되지만 이름은 원문대로
+}
+function autoFx0(x, dst, val, conv) {
   if (!dst || !(val > 0)) return [];
   if (conv) return [{ dst, src: conv.src, srcTown: !!conv.srcTown, ratio: val, thr: conv.thr || 0, ...(conv.cap != null ? { cap: conv.cap } : {}) }];
   // 레벨 비례: 값 + 레벨당 × (레벨 − 1), 원문 최대치가 있으면 상한 (applyFx 의 add + perLvl × 레벨)
@@ -1292,7 +1295,7 @@ function teamBuffsOf(key, mates = []) {
         const val = pickCnt(x, val0, key, [key, ...mates]);
         const a = autoDst(x, recv, ci, true), sc = skillScope(x, recv); // 기술 한정 버프는 받는 에이전트의 스킬 표에서 대상 타격을 찾는다
         const why = extraWhy || a.why || sc.why || pcondWhy(x.pcond, ci, mates) || (!(val > 0) ? (x.cnt ? '파티 인원 조건이 맞지 않음' : '이 단계에는 없음') : '');
-        const fx = why ? [] : autoFxX(x, a.dst, val, conv, S.mind).map(e => ({ dst: e.dst, add: fxValue(e, town, cmb, S.lvl) })); // S.lvl = 파티원 레벨(withAgent)
+        const fx = why ? [] : autoFxX(x, a.dst, val, conv, S.mind).map(e => ({ dst: e.dst, add: fxValue(e, town, cmb, S.lvl), ...(e.lbl ? { lbl: e.lbl } : {}) })); // S.lvl = 파티원 레벨(withAgent)
         out.push({ id, from: key, kind, name, cond: [x.cond, scopeNote(sc, recv)].filter(Boolean).join(' · '), why, fx, skillOnly: sc.only, targets: sc.targets });
       };
       // 에이전트 효과: 핵심 스킬·돌파·잠재력 단계는 파티원의 불러온 값

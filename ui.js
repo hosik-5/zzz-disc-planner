@@ -345,7 +345,7 @@ function effectsCard() {
     // 엔진·세트 효과는 원문 대신 "스탯 +값"으로 줄인다
     if (x.kind === 'char' || x.fx.length !== 1 || x.fx[0].src !== undefined) return x.name;
     const e = x.fx[0];
-    return `${fxLabel(e.dst)} +${STAT_BY[e.dst]?.t === 'pct' || !STAT_BY[e.dst] ? +(e.add * 100).toFixed(1) + '%' : e.add}`;
+    return `${e.lbl || fxLabel(e.dst)} +${STAT_BY[e.dst]?.t === 'pct' || !STAT_BY[e.dst] ? +(e.add * 100).toFixed(1) + '%' : e.add}`;
   };
   const srcChip = (x) => x.kind === 'engine' ? `<span class="src">${esc(engName(S.engine.key))}</span>` : x.kind === 'set' ? `<span class="src">${esc(setName(x.setKey))} 4</span>` : x.kind === 'auto' ? `<span class="src">${esc(x.src.split(':')[0])}</span>` : `<span class="src">에이전트</span>`;
   const row = (x) => {
@@ -944,7 +944,7 @@ function teamSection(ci, st) {
   const sel = (i) => `<select class="inp teamsel" data-i="${i}"><option value="">파티원 ${i + 1} 없음</option>${cand.filter(k => k === keys[i] || !keys.includes(k)).map(k =>
     `<option value="${k}" ${k === keys[i] ? 'selected' : ''}>${esc(charName(k))} (${SPEC[G.chars[k].specialty] || ''})</option>`).join('')}</select>`;
   const list = teamBuffs();
-  const val = (e) => { const s = STAT_BY[e.dst]; return `${fxLabel(e.dst)} +${PCT_KEYS.has(e.dst) || s?.t === 'pct' ? +(e.add * 100).toFixed(1) + '%' : Math.round(e.add).toLocaleString()}`; };
+  const val = (e) => { const s = STAT_BY[e.dst]; return `${e.lbl || fxLabel(e.dst)} +${PCT_KEYS.has(e.dst) || s?.t === 'pct' ? +(e.add * 100).toFixed(1) + '%' : Math.round(e.add).toLocaleString()}`; };
   // 한 줄: 파티원 · 출처 · 수치(또는 해당 없음 사유). 원문·조건은 마우스를 올리면 보인다
   const rows = list.map(b => `<label class="tbuff ${b.why ? 'na' : ''}" title="${esc(b.name + (b.cond ? ' (' + b.cond + ')' : ''))}"><input type="checkbox" data-id="${esc(b.id)}" ${b.on ? 'checked' : ''} ${b.why ? 'disabled' : ''}>
     <b>${esc(charName(b.from))}</b><em class="xs muted">${{ char: '효과', engine: '엔진', set: '4세트' }[b.kind]}</em><span>${b.why ? `<span class="muted">${esc(b.why)}</span>` : esc(b.fx.map(val).join(', '))}</span></label>`).join('');
