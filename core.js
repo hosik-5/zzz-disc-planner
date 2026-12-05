@@ -833,7 +833,11 @@ function effectList() {
         on: !why && (st.fx[id] ?? x.on), fx: autoFx(x, a.dst, x.vals[ph - 1], conv), skillOnly: sc.only, targets: sc.targets });
     });
   }
-  return out;
+  return dropAltAttr(out);
+}
+// "얼음 속성 피해 및 불 속성 피해가 N% 증가"처럼 한 문장이 속성별 두 항목으로 나뉘면, 내 속성이 아닌 쪽은 같은 문장의 짝이 적용될 때 숨긴다(문구가 같아 한 줄이 꺼져 보임)
+function dropAltAttr(list) {
+  return list.filter(b => b.why !== '다른 속성이라 해당 없음' || !list.some(o => o !== b && o.name === b.name && o.from === b.from && o.kind === b.kind && !o.why));
 }
 // 세트 4개 효과 (전투 진입 단계). 조건 없는 것은 기본 켜짐, 조건부는 기본 꺼짐. 켜고 끄기는 고유 효과와 같은 settings().fx
 function set4List(setKey) {
@@ -1306,7 +1310,7 @@ function teamBuffsOf(key, mates = []) {
       }
       const { cnt } = vecOfDiscs(S.plan, new Float64Array(NK)), k4 = four4(cnt);
       if (k4) (G.discs[k4].fx4 || []).forEach((x, i) => one(`t:s:${k4}:${i}`, 'set', x.text, x, x.val, x.convs ? x.convs[0] : null, x.sharpOnly ? '예리 피해에만 적용' : ''));
-      return out;
+      return dropAltAttr(out);
     });
   } finally { S._inTeam = keep; }
 }
