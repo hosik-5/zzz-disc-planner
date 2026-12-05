@@ -279,6 +279,7 @@ def main():
         d["icon"] = info.get("icon", "")  # IconRoleNN (페이지에서 Circle/Select 변형으로 씀)
         ko_detail = fetch_json(f"{NK}/ko/character/{cid}.json", f"nk_char_ko_{cid}.json")
         kit_text[key] = strip_tags(json.dumps(ko_detail, ensure_ascii=False))
+        d["camp"] = next(iter((ko_detail.get("camp") or {}).values()), "")  # 추가 능력 파티 조건(같은 진영) 판정용
         d["rules"] = effects.char_rules(key, ko_detail, warn)
         d["auto"] = effects.auto_effects(key, ko_detail, d["rules"], warn)
         d["skills"] = skill_mults(cid, ko_detail, warn)

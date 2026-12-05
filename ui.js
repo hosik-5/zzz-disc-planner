@@ -987,7 +987,7 @@ function onSearchStart() {
 function onSearchDone(cmp) { UI.tab = cmp === 'eng' ? 'eng' : cmp ? 'set' : S.results.length ? 'res' : UI.tab; renderSearch(); }
 
 // 결과를 찾을 때의 정렬 기준·단계·목표. 바뀌면 결과 순서가 맞지 않으니 다시 찾으라고 알린다
-function resultKey() { const st = settings(); return JSON.stringify([st.obj, st.stage || 'town', targetList(), st.grades, enemyDefOf(), st.fx, st.buffs, st.obj === 'rot' ? rotItems().map(x => [x.t, +x.w.toFixed(4)]) : 0, teamFx()]); }
+function resultKey() { const st = settings(); return JSON.stringify([st.obj, st.stage || 'town', targetList(), st.grades, enemyDefOf(), st.fx, st.buffs, st.obj === 'rot' ? rotItems().map(x => [x.t, +x.w.toFixed(4)]) : 0, teamFx(), teamSkillBuffs().map(b => b.id)]); }
 // 세트 비교 표: 4세트마다 1위 조합, 정렬 기준 큰 순. 4세트 효과 칩을 눌러 조건부 효과를 켜고 끈다.
 function set4Short(x) {
   const g = G.discs[x.setKey].fx4[+x.id.split(':')[2]];

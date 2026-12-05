@@ -272,9 +272,9 @@ ELEM_ALL = {"물리": "physical", "불": "fire", "얼음": "ice", "전기": "ele
 SPEC_KO = {"강공": "attack", "격파": "stun", "이상": "anomaly", "지원": "support", "방어": "defense", "명파": "rupture", "단조": "armorer"}
 SKILL_ONLY = re.compile(r"(\]|스킬|공격)\s*(?:으로|로|이|가|은|는|의)?\s*(?:타깃의|적의|적에게|타깃에게)?\s*$")
 HEAD_SKILL = re.compile(r"(?:으로|로|발동해) 주는|피해의 |\] 효과(?:는|가)|후속 |해당 (?:스킬|공격|피해)|이번 공격|현재 스킬")
-OTHER_RX = re.compile(r"다른 캐릭터|착용자 이외|착용자 외|자신 이외|자신을 제외|다른 파티원|다른 에이전트")
+OTHER_RX = re.compile(r"다른 캐릭터|다른 모든 (?:캐릭터|에이전트)|착용자 이외|착용자 외|자신 이외|자신을 제외|다른 파티원|다른 에이전트")
 # 파티 전체 대상: "파티 내 모든 캐릭터의", "모든 유닛이 해당 적에게", "아스트라 야오 및 출전 캐릭터의" ("파티 내 임의의 캐릭터가 …시"는 발동 조건이라 뺀다)
-PARTY_ALL_RX = re.compile(r"파티 내 (?:다른 )?모든|모든 (?:파티원|유닛|아군)|출전 캐릭터|파티원 전체|파티 전체")
+PARTY_ALL_RX = re.compile(r"파티 내 (?:다른 )?모든|모든 (?:파티원|유닛|아군)|출전 캐릭터|파티원 전체|파티 전체|파티 내 \[[^\]]+\] (?:에이전트|캐릭터)|\[[^\]]+\] 외 (?:에이전트|캐릭터)|아군 유닛")
 # scan_char 의 적 약화 이름: 적에게 걸리므로 파티 전체가 받는다
 FOE_NAMES = {"적 방어력 감소", "적 속성 저항 감소", "적이 받는 피해", "적이 받는 이상 피해"}
 STACK_RX = re.compile(r"최대 (?:중첩|보유|누적|중첩 횟수)?[:：]? ?(\d+)\s*(?:스택|회 중첩|중첩)|최대 중첩 횟수[:：]? ?(\d+)")
@@ -578,6 +578,23 @@ def auto_phase(phases, names, force_cond=False):
                 party = "others"
             elif PARTY_ALL_RX.search(clause or head[-40:]) or name in FOE_NAMES:
                 party = "all"
+            # 버프 상태를 파티 전체에 부여하고("파티 내 모든 캐릭터가 [격앙]을 1스택 획득한다", 앞 문장이거나 같은 문장 앞부분) 이 효과가 그 [상태]로 주는 것이면 파티 전체
+            # ("파티 내 모든 [단조] 에이전트가 [상태]에 진입"이면 그 특성만 받는다)
+            if party is None and not name.endswith("(자신 추가)"):
+                for bm in re.finditer(r"\[([^\]]+)\]", head):
+                    if re.search(r"(?:" + nm + r")[이가] \[" + re.escape(bm.group(1)) + r"\]", head):
+                        continue  # "귤복복이 [어흥] 효과를 보유 중인 경우, 충격력이 …": 상태를 가진 본인 효과
+                    gm = next((g for q in phases[0][:i] + [head] if (g := re.search(r"파티 내 모든 (?:\[(" + "|".join(SPEC_KO) + r")\] )?(?:캐릭터|에이전트)(?:[가이]|에게) \[" + re.escape(bm.group(1)) + r"\]", q))), None)
+                    if gm:
+                        party = "all"
+                        if gm.group(1) and spec is None:
+                            spec = SPEC_KO[gm.group(1)]
+                        break
+            # 이 효과 앞 절에 파티 대상(특성)이 있고 그 뒤에 에이전트 자신이 주어인 절이 끼지 않으면 그 대상이 받는다
+            if party is None and spec is None and not name.endswith("(자신 추가)"):
+                pm = re.search(r"파티 내 \[(" + "|".join(SPEC_KO) + r")\] (?:에이전트|캐릭터)[가이] [^,]*?(?:줄|발동할|시전할) 때, ", head)
+                if pm and not re.search(r"(?:" + nm + r")[이가]", head[pm.end():]):
+                    party, spec = "all", SPEC_KO[pm.group(1)]
             if OTHER_RX.search(clause or head[-25:]):
                 why = why or "다른 캐릭터에게만 적용"
             skill = HEAD_SKILL.search(s1[:pos + 3]) is not None or (SKILL_ONLY.search(head) is not None and re.fullmatch(subj, head) is None)
@@ -603,7 +620,7 @@ def auto_phase(phases, names, force_cond=False):
                 else:
                     # 괄호 없는 "후속 반격으로 주는", "강력한 종결의 일격으로 주는": 타격 이름으로 찾는다
                     m2 = re.search(r"((?:\S+ ){0,2}\S+?)(?:으로|로) 주는", s1[:pos + 3])
-                    if m2 and not mm and m2.group(1).split()[-1] == "공격":
+                    if m2 and not mm and m2.group(1).split()[-1] in ("공격", "캐릭터", "에이전트", "유닛"):
                         skill = False  # "공격으로 주는 피해"(이드하리)는 모든 공격
                     elif m2 and not mm:
                         refs = [m2.group(1)]
@@ -659,6 +676,16 @@ def auto_phase(phases, names, force_cond=False):
 ALIASES = {"Sunbringer": ["엘드레다", "린드베른", "드라케나"]}
 
 
+def party_cond(sent):
+    """추가 능력 발동 조건 "파티에 [강공] 캐릭터 혹은 자신과 속성·진영이 같은 캐릭터가 존재할 시 발동"(다른 파티원 중 하나라도 맞으면 발동)
+    → {specs: 특성 목록, attr: 속성 같음, camp: 진영 같음}. 인원수 조건("1/2명")이나 조건 문장이 아니면 None"""
+    if not re.match(r"파티(?:에| 내)", sent) or "시전할 수 있는" in sent or not re.search(r"존재(?:할 (?:시|때)| 시)", sent) or re.search(r"\d명", sent):
+        return None
+    specs = [SPEC_KO[m] for m in re.findall(r"\[(" + "|".join(SPEC_KO) + r")\]", sent)]
+    attr, camp = "속성이 같은" in sent or "속성 혹은" in sent, "진영이 같은" in sent or "진영 같은" in sent or "속성 혹은 진영이" in sent
+    return dict(specs=specs, attr=attr, camp=camp) if specs or attr or camp else None
+
+
 def auto_effects(key, ko_detail, manual, warn):
     names = [n for n in {ko_detail.get("name", ""), (ko_detail.get("name", "") or "").replace("「", "").replace("」", "")} if n] + ALIASES.get(key, [])
     # 손으로 적은 규칙과 겹침 확인용: 출처('core'·'M4' 등) → (대상 스탯, 전환/고정).
@@ -687,9 +714,38 @@ def auto_effects(key, ko_detail, manual, warn):
     for j, pname in enumerate(levels[0]["name"]):
         phases = [split_sents(x["desc"][j] if j < len(x["desc"]) else "") for x in levels]
         add_ab = j >= 1
+        pc = party_cond(phases[0][0]) if add_ab and phases[0] else None
         for n, x in enumerate(auto_phase(phases, names, force_cond=add_ab)):
             add(f"a_core{j}_{n}", "core", x["text"], {"core": x["vals"]}, x["on"], x["cond"],
-                x, src=strip_name(pname))
+                x, src=strip_name(pname), **({"pcond": pc} if pc else {}))
+    # 파티 인원수에 따라 값이 달라지는 효과: 단계마다 "1/2명 … 25/75pt", "1/2/3명일 때 … 초기 공격력의 6%/12%/40%만큼(최대 1600pt)"
+    for j, pname in enumerate(levels[0]["name"]):
+        sl = [split_sents(x["desc"][j] if j < len(x["desc"]) else "") for x in levels]
+        pc = party_cond(sl[0][0]) if j >= 1 and sl[0] else None
+        for i, s0 in enumerate(sl[0]):
+            m0 = re.search(r"파티에 (다른 )?\[(" + "|".join(SPEC_KO) + r")\] 캐릭터 ([\d/]+)명 존재 시, [^,]{0,12}의 공격력이 ([\d/]+)pt 증가", s0)
+            m1 = re.search(r"파티 내 \[(" + "|".join(SPEC_KO) + r")\] 캐릭터 수가 ([\d/]+)명일 때, [^.]{0,30}?파티 내 모든 캐릭터의 공격력이 \S+ 초기 공격력의 ([\d./%]+)만큼 증가한다", s0)
+            if not (m0 or m1):
+                continue
+            rx = (m0 or m1).re
+            ms = [re.search(rx, q[i]) if i < len(q) else None for q in sl]
+            if not all(ms):
+                continue
+            if m0:
+                core = [[float(v) for v in m.group(4).split("/")] for m in ms]
+                spec, incl, counts, party, convs = SPEC_KO[m0.group(2)], not m0.group(1), m0.group(3).split("/"), None, None
+            else:
+                core = [[float(v.rstrip("%")) / 100 for v in m.group(3).split("/")] for m in ms]
+                spec, incl, counts, party = SPEC_KO[m1.group(1)], True, m1.group(2).split("/"), "all"
+                cps = [re.match(r"증가 최대치는 ([\d,]+)pt", q[i + 1]) if i + 1 < len(q) else None for q in sl]
+                if not all(cps):
+                    continue
+                convs = [dict(src="atk", srcTown=True, thr=0, cap=float(c.group(1).replace(",", ""))) for c in cps]
+            if len(counts) != len(core[0]):
+                continue
+            rules.append(dict(id=f"a_cnt{j}_{i}", name=s0, stage="combat", on=True, cond="추가 능력(파티 조건) · 파티 인원 비례" if j >= 1 else "조건부 · 파티 인원 비례", why="", note="", auto=True,
+                              stat="atk", attr=None, wattr=None, wspec=None, party=party, spec=None, convs=convs, lvl=None, skill=False, refs=[], soft=False, phrase=False, text=s0,
+                              core=core, src=strip_name(pname), cnt=dict(spec=spec, incl=incl, n=[int(c) for c in counts]), **({"pcond": pc} if pc else {})))
     for m, t in sorted((ko_detail.get("talent") or {}).items(), key=lambda kv: int(kv[0])):
         sents = split_sents(t.get("desc", ""))
         for n, x in enumerate(auto_phase([sents], names, force_cond=False)):
@@ -703,6 +759,25 @@ def auto_effects(key, ko_detail, manual, warn):
         for n, x in enumerate(auto_phase(phases, names, force_cond=False)):
             pv = [0.0] * (first) + x["vals"]  # 잠재력 단계 0..6 → 값 (효과 없는 단계는 0)
             add(f"a_pot_{n}", "pot", x["text"], {"pot": pv}, x["on"], x["cond"], x, src="잠재력", minPot=first)
+    for r in rules:
+        mst = re.search(r"\[([^\]]+)\] 1스택마다", r["text"])
+        ns = re.search(r"최대 (\d+)스택 기준", r["cond"])
+        if not (mst and ns and r.get("core")):
+            continue
+        st = re.escape(mst.group(1))
+        for lv in levels:
+            txt = " ".join(clean(d) for d in lv["desc"])
+            xm = re.search(r"\[" + st + r"\]을 획득했을 때, 만약 \S+의 (" + "|".join(SRC_KEY) + r")이 (\d+)pt보다 높으면 초과한 \1 (\d+)pt당 \[" + st + r"\] 스택마다 제공하는 버프 효과가 추가로 ([\d.]+)% 증가", txt)
+            cm = re.search(r"\[" + st + r"\]은 [^.]*?최대 ([\d.]+)% 증가시킨다", txt)
+            if xm and cm:
+                mult = None
+                for mk, t in (ko_detail.get("talent") or {}).items():
+                    mm = re.search(r"\[추가 능력: [^\]]+\] 중 \[" + st + r"\]이 제공하는[^.]*?기존의 (\d+)%까지 증가", clean(t.get("desc", "")))
+                    if mm:
+                        mult = [int(mk), int(mm.group(1)) / 100]
+                r["xtra"] = dict(src=SRC_KEY[xm.group(1)], thr=float(xm.group(2)), per=float(xm.group(4)) / 100 * int(ns.group(1)) / float(xm.group(3)),
+                                 cap=float(cm.group(1)) / 100 - r["core"][0], **({"mult": mult} if mult else {}))
+                break
     return rules
 
 

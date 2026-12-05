@@ -506,7 +506,7 @@ function hitScores(ids, obj) {
   const bf = baseFor('combat');
   const { v, cnt } = vecOfDiscs(ids, bf.fixed);
   const k4 = Object.keys(cnt).find(k => cnt[k] >= 4);
-  const list = [...effectList(), ...(k4 ? set4List(k4) : [])].filter(x => x.on && x.skillOnly);
+  const list = [...effectList(), ...(k4 ? set4List(k4) : []), ...teamSkillBuffs()].filter(x => x.on && x.skillOnly);
   const by = {};
   for (const x of list) for (const t of x.targets) (by[t] = by[t] || []).push(x);
   const memo = {}, out = {};
@@ -567,7 +567,7 @@ function rotItems() {
 function rotGroups(B) {
   const items = rotItems();
   if (!items.length) return null;
-  const sk = effectList().filter(x => x.on && x.skillOnly);
+  const sk = [...effectList(), ...teamSkillBuffs()].filter(x => x.on && x.skillOnly);
   const sets = Object.keys(G.discs).map(k => [k, set4List(k).filter(x => x.on && x.skillOnly)]).filter(([, l]) => l.length);
   const groups = new Map();
   for (const it of items) {
@@ -779,6 +779,18 @@ function autoDst(x, ci, wearer = ci, party = false) {
     : x.need && !(wearer.terms || []).includes(x.need) ? `이 에이전트에게 [${x.need}]이 없어 발동 안 함` : '';
   return { dst, why };
 }
+// 파티 인원 비례 효과(휴고 "다른 [격파] 1/2명", 레미엘 "[이상] 1/2/3명"): members = 파티 구성(키), owner = 효과를 가진 에이전트. 값 배열에서 인원수에 맞는 값을 고른다
+function pickCnt(r, val, owner, members) {
+  if (!r.cnt || !Array.isArray(val)) return val;
+  const n = members.filter(k => (r.cnt.incl || k !== owner) && G.chars[k]?.specialty === r.cnt.spec).length, i = r.cnt.n.filter(c => c <= n).length - 1;
+  return i >= 0 ? val[i] : 0;
+}
+// 격앙처럼 "초과한 충격력 10pt당 스택마다 추가로 N%"가 붙는 스택 효과: 기본 값 + 원천 스탯 초과분 비례(상한), 돌파 배율(xtra.mult = [돌파, 배율])
+function autoFxX(r, dst, val, conv, mind) {
+  const xt = r.xtra, m = xt?.mult && mind >= xt.mult[0] ? xt.mult[1] : 1;
+  const base = autoFx(r, dst, xt ? val * m : val, conv);
+  return xt && dst && val > 0 ? [...base, { dst, src: xt.src, srcTown: false, ratio: xt.per * m, thr: xt.thr, cap: xt.cap * m }] : base;
+}
 function autoFx(x, dst, val, conv) {
   if (!dst || !(val > 0)) return [];
   if (conv) return [{ dst, src: conv.src, srcTown: !!conv.srcTown, ratio: val, thr: conv.thr || 0, ...(conv.cap != null ? { cap: conv.cap } : {}) }];
@@ -802,12 +814,12 @@ function effectList() {
   for (const r of ci.auto || []) {
     const id = 'a:' + r.id;
     const vals = r.pot || r.core, idx = r.pot ? (S.pot || 0) : S.core;
-    const val = vals[Math.min(idx, vals.length - 1)];
+    const val = pickCnt(r, vals[Math.min(idx, vals.length - 1)], S.charKey, [S.charKey, ...teamKeys()]);
     const conv = r.convs ? r.convs[Math.min(r.pot ? Math.max(0, idx - (r.minPot || 0)) : idx, r.convs.length - 1)] : null;
     const a = autoDst(r, ci), sc = skillScope(r, ci);
-    const why = a.why || sc.why || (mind < (r.minMind || 0) ? `${r.minMind}돌파 필요` : r.pot && !(val > 0) ? `잠재력 ${r.minPot}단계 필요` : !(val > 0) ? '이 핵심 스킬 단계에는 없음' : '');
+    const why = a.why || sc.why || (mind < (r.minMind || 0) ? `${r.minMind}돌파 필요` : r.pot && !(val > 0) ? `잠재력 ${r.minPot}단계 필요` : !(val > 0) ? (r.cnt ? '파티 인원 조건이 맞지 않음' : '이 핵심 스킬 단계에는 없음') : '');
     out.push({ id, kind: 'auto', src: r.src, name: r.text, stage: 'combat', cond: [r.cond, scopeNote(sc, ci)].filter(Boolean).join(' · '), note: '', defOn: r.on, avail: !why, why,
-      on: !why && (st.fx[id] ?? r.on), fx: autoFx(r, a.dst, val, conv), skillOnly: sc.only, targets: sc.targets });
+      on: !why && (st.fx[id] ?? r.on), fx: autoFxX(r, a.dst, val, conv, mind), skillOnly: sc.only, targets: sc.targets });
   }
   const e = S.engine && G.wengines[S.engine.key];
   if (e) {
@@ -1257,20 +1269,27 @@ function fxValue(e, town, cmb, lvl) {
   if (e.cap !== undefined && val > e.cap) val = e.cap;
   return val;
 }
+// 추가 능력의 파티 조건("파티에 [강공] 캐릭터 혹은 자신과 속성·진영이 같은 캐릭터가 존재할 시 발동"): 능력 주인(ci)을 뺀 파티원(mates) 중 하나라도 맞아야 발동
+function pcondWhy(pc, ci, mates) {
+  if (!pc) return '';
+  const ok = mates.some(k => { const m = G.chars[k]; return m && (pc.specs.includes(m.specialty) || (pc.attr && m.attribute === ci.attribute) || (pc.camp && !!ci.camp && m.camp === ci.camp)); });
+  return ok ? '' : '파티 조건이 맞지 않아 발동 안 함(추가 능력)';
+}
 // 파티원 key 가 지금 에이전트(받는 쪽)에게 주는 버프 목록: [{ id, from, kind, name, cond, why, on, fx: [{dst, add}] }]
-function teamBuffsOf(key) {
+function teamBuffsOf(key, mates = []) {
   const recv = charInfo(), recvKey = S.charKey, keep = S._inTeam;
   S._inTeam = true;
   try {
     return withAgent(key, () => {
       const ci = charInfo(), out = [];
       const town = statsOfDiscs(S.plan, baseFor('town')).f, cmb = statsOfDiscs(S.plan, baseFor('combat')).f;
-      const one = (id, kind, name, x, val, conv, extraWhy) => {
-        if (!x.party || x.skill) return;
-        const a = autoDst(x, recv, ci, true);
-        const why = extraWhy || a.why || (!(val > 0) ? '이 단계에는 없음' : '');
-        const fx = why ? [] : autoFx(x, a.dst, val, conv).map(e => ({ dst: e.dst, add: fxValue(e, town, cmb, S.lvl) })); // S.lvl = 파티원 레벨(withAgent)
-        out.push({ id, from: key, kind, name, cond: x.cond || '', why, fx });
+      const one = (id, kind, name, x, val0, conv, extraWhy) => {
+        if (!x.party) return;
+        const val = pickCnt(x, val0, key, [key, ...mates]);
+        const a = autoDst(x, recv, ci, true), sc = skillScope(x, recv); // 기술 한정 버프는 받는 에이전트의 스킬 표에서 대상 타격을 찾는다
+        const why = extraWhy || a.why || sc.why || pcondWhy(x.pcond, ci, mates) || (!(val > 0) ? (x.cnt ? '파티 인원 조건이 맞지 않음' : '이 단계에는 없음') : '');
+        const fx = why ? [] : autoFxX(x, a.dst, val, conv, S.mind).map(e => ({ dst: e.dst, add: fxValue(e, town, cmb, S.lvl) })); // S.lvl = 파티원 레벨(withAgent)
+        out.push({ id, from: key, kind, name, cond: [x.cond, scopeNote(sc, recv)].filter(Boolean).join(' · '), why, fx, skillOnly: sc.only, targets: sc.targets });
       };
       // 에이전트 효과: 핵심 스킬·돌파·잠재력 단계는 파티원의 불러온 값
       for (const r of ci.auto || []) {
@@ -1299,13 +1318,14 @@ function teamBuffs() {
   const ck = JSON.stringify([S.charKey, keys, S.rawVer || 0, localStorage.getItem(LS_EQ) || '', keys.map(k => localStorage.getItem(LS_SET + k) || '')]);
   if (!S._team || S._team.key !== ck) {
     const seen = new Set(), list = [];
-    for (const k of keys) for (const b of teamBuffsOf(k)) { if (seen.has(b.id)) continue; seen.add(b.id); list.push(b); }
+    for (const k of keys) for (const b of teamBuffsOf(k, [S.charKey, ...keys.filter(o => o !== k)])) { if (seen.has(b.id)) continue; seen.add(b.id); list.push(b); }
     S._team = { key: ck, list };
   }
   const fxOn = settings().fx;
   return S._team.list.map(b => ({ ...b, on: !b.why && (fxOn[b.id] ?? true) }));
 }
-function teamFx() { return teamBuffs().filter(b => b.on).flatMap(b => b.fx); }
+function teamFx() { return teamBuffs().filter(b => b.on && !b.skillOnly).flatMap(b => b.fx); }
+function teamSkillBuffs() { return teamBuffs().filter(b => b.on && b.skillOnly); } // 기술 한정 파티원 버프(대상 타격에만)
 function sameEngine(a, b) { return !!a && !!b && a.key === b.key && a.level === b.level && a.mod === b.mod && a.phase === b.phase && !!a.virtual === !!b.virtual && !!a.assumed === !!b.assumed; }
 async function compareEngines() {
   if (!charInfo() || S.running) return;
