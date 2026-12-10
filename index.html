@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="origin">
+<title>ZZZ 디스크 플래너 - 주소가 바뀌었습니다</title>
+<noscript><meta http-equiv="refresh" content="0;url=https://zzz-disc-planner.hosik.workers.dev/"></noscript>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b0b0b; color: #e8e8e8; font: 15px/1.6 system-ui, 'Malgun Gothic', sans-serif; }
+  main { max-width: 440px; padding: 24px; }
+  a { color: #b6f23a; }
+</style>
+</head>
+<body>
+<main>
+  <h1 style="font-size:18px;margin:0 0 8px">디스크 플래너가 새 주소로 옮겨졌습니다</h1>
+  <p id="msg" style="margin:0 0 8px">저장해 둔 프로필과 설정을 가지고 새 주소로 이동합니다.</p>
+  <p style="margin:0"><a id="go" href="https://zzz-disc-planner.hosik.workers.dev/">자동으로 이동하지 않으면 여기를 누르세요</a></p>
+  <p id="backup" hidden><button id="download" type="button">이전용 JSON 백업 받기</button></p>
+</main>
+<script>
+// github.io(옛 주소) → Cloudflare Workers(새 주소). 브라우저 저장소는 주소마다 따로라서, 저장 데이터(zdp_*)를 주소 뒤 #zdpm= 에 실어 보낸다.
+// 받는 쪽은 새 사이트 index.html 맨 앞의 가져오기 스크립트다(이 페이지에서 온 요청만 받는다). 주소 뒤쪽(#) 값은 서버로 가지 않는다.
+const NEW = 'https://zzz-disc-planner.hosik.workers.dev/';
+const KEEP = /^zdp_[A-Za-z0-9_.:-]{0,80}$/, SKIP = /^zdp_(?:review|stats_q|ud|um|dd|dm|fu_.*|migration_.*)$/;
+const ACCOUNT = /^zdp_(?:(?:json|equip|discmgr|last|profiles)$|(?:prof|settings)_)/;
+const MAX = 1400000; // 주소 길이 한도를 넘으면 전체를 JSON으로 옮긴다.
+const b64url = (o) => {
+  const bytes = new TextEncoder().encode(JSON.stringify(o));
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+function snapshot(ls) {
+  const o = {};
+  for (let i = 0; i < ls.length; i++) {
+    const k = ls.key(i);
+    if (KEEP.test(k) && !SKIP.test(k)) { const v = ls.getItem(k); if (typeof v === 'string') o[k] = v; }
+  }
+  return o;
+}
+function pack(ls, id = null) {
+  const data = snapshot(ls);
+  return Object.keys(data).length ? b64url(id ? { zdpMigration: 1, id, data } : data) : '';
+}
+function target(ls, search, hash, id = null) {
+  // 이미 #(보고 열기 등)가 있으면 그것을 그대로 넘기고 데이터는 싣지 않는다
+  let h = hash;
+  if (!h) {
+    const p = pack(ls, id);
+    if (p.length > MAX) return null;
+    if (p) h = '#zdpm=' + p;
+  }
+  return NEW + search + h;
+}
+let url = NEW + location.search + location.hash;
+try {
+  const query = new URLSearchParams(location.search);
+  const manual = query.has('migration-backup');
+  query.delete('migration-backup');
+  const search = query.size ? '?' + query : '';
+  const data = snapshot(localStorage);
+  const eligible = Object.keys(data).some(k => ACCOUNT.test(k));
+  let id = null;
+  if ((!location.hash || manual) && eligible && data.zdp_notrack !== '1' && !query.has('nt')) {
+    try {
+      id = localStorage.getItem('zdp_migration_id') || crypto.randomUUID();
+      localStorage.setItem('zdp_migration_id', id);
+      fetch('https://zzz-disc-stats.hosik.workers.dev/migration', {
+        method: 'POST', body: JSON.stringify({ id, method: 'attempt' }), keepalive: true,
+      }).catch(() => {});
+    } catch { id = null; }
+  }
+  url = target(localStorage, manual ? search : location.search, location.hash, id);
+  if (manual || url === null) {
+    const msg = document.getElementById('msg');
+    msg.textContent = eligible ? 'JSON 백업을 받은 뒤 새 사이트의 파일 불러오기로 옮겨 주세요.' : '이 브라우저에서 옮길 저장 데이터를 찾지 못했습니다.';
+    const go = document.getElementById('go');
+    go.href = NEW + (manual ? search : location.search);
+    go.textContent = '새 디스크 플래너 열기';
+    document.getElementById('backup').hidden = !eligible;
+    document.getElementById('download').onclick = () => {
+      const blob = new Blob([JSON.stringify({ zdpMigration: 1, id, data })], { type: 'application/json' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'zzz-disc-planner-migration.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    };
+  } else {
+    document.getElementById('go').href = url;
+    location.replace(url);
+  }
+} catch { location.replace(url || NEW); }
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # ZZZ 실시간 캡처
 
-게임 통신을 읽어 내 계정의 에이전트·디스크·W-엔진을 [디스크 플래너](https://hosik-5.github.io/zzz-disc-planner/)로 보낸다.
+게임 통신을 읽어 내 계정의 에이전트·디스크·W-엔진을 [디스크 플래너](https://zzz-disc-planner.hosik.workers.dev/)로 보낸다.
 
 1. `run.bat` 을 실행한다(관리자 권한 요청). 창은 켜 둔다.
    - Windows가 "PC 보호" 창을 띄우면 "추가 정보 → 실행"을 누른다.

@@ -5,7 +5,7 @@ import json
 import re
 import threading
 
-ALLOWED_ORIGIN = re.compile(r"^(https://hosik-5\.github\.io|http://(127\.0\.0\.1|localhost)(:\d+)?)$")
+ALLOWED_ORIGIN = re.compile(r"^(https://zzz-disc-planner\.hosik\.workers\.dev|http://(127\.0\.0\.1|localhost)(:\d+)?)$")
 LOCAL_HOST = re.compile(r"^(127\.0\.0\.1|localhost)(:\d+)?$")
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
