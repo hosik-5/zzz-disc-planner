@@ -10,4 +10,3 @@
 4. 새 버전이 나오면 창에 안내가 나온다. [zzz-live-capture.zip](https://github.com/hosik-5/zzz-disc-planner/releases/latest/download/zzz-live-capture.zip) 를 다시 받아 같은 폴더에 덮어쓴다.
 
 계정 자료는 내 PC 안에서만 오간다(`127.0.0.1`). 게임 통신을 읽는 비공식 도구이며 사용 책임은 사용자에게 있다.
-예전 판(파이썬 포함) 폴더에 덮어썼다면 이제 `zzz-live-capture.exe` 로 실행하고, 남은 `run.bat`, `python/`, `zlc/`, `*.py` 는 지워도 된다.
