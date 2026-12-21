@@ -4,7 +4,7 @@
 - **실시간 캡처**: Windows PC에서 실행하는 프로그램. 이 저장소의 [릴리즈](https://github.com/hosik-5/zzz-disc-planner/releases/latest)에서만 배포한다.
 
 ## 쓰는 법
-1. 실시간 캡처를 받는다: [zzz-live-capture.zip](https://github.com/hosik-5/zzz-disc-planner/releases/latest/download/zzz-live-capture.zip) (설치 불필요). 같은 릴리즈의 `zzz-live-capture.zip.sha256` 과 확인값을 비교할 수 있다. 압축을 푼다.
+1. 실시간 캡처를 받는다: [zzz-live-capture.zip](https://github.com/hosik-5/zzz-disc-planner/releases/latest/download/zzz-live-capture.zip) (설치 불필요). 압축을 푼다.
 2. 압축 푼 폴더의 `zzz-live-capture.exe` 를 실행한다(관리자 권한 요청). 창은 켜 둔다. 새 버전이 나오면 창에 안내가 나온다. 그때 위 zip을 다시 받아 같은 폴더에 덮어쓴다(자동으로 받지 않음).
    - Windows가 "PC 보호" 창을 띄우면 "추가 정보 → 실행"을 누른다.
 3. 게임에 로그인한다(이미 로그인했으면 다시 로그인).
