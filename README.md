@@ -15,3 +15,8 @@
 - 계정 자료는 내 PC 안에서만 오간다. 캡처는 `127.0.0.1` 로만 자료를 내보내고, 플래너는 받은 자료를 브라우저 localStorage 에만 저장한다.
 - 게임 통신을 읽는 비공식 도구다. 사용 책임은 사용자에게 있다.
 - 이 저장소 밖에서 받은 프로그램은 공식 배포가 아니다.
+
+## 저작권
+© 2026 hosik-5. 디스크 플래너와 실시간 캡처는 오픈소스가 아니며, 직접 작성한 코드와 화면의 무단 복제·재배포를 금지합니다(AI 도구를 이용한 복제 포함). 게임 자료·이잘키 세팅·MIT 공개 부분은 각 원작자의 조건을 따릅니다.
+
+Not open source. Unauthorized copying or redistribution of the original code and design, including with AI tools, is prohibited. Third-party materials remain under their owners' terms.
